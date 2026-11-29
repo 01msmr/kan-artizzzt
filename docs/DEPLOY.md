@@ -1,20 +1,18 @@
 # Deployment: https://artizzzt.msmr.co
 
-Die App wird per GitHub Pages ausgeliefert (HTTPS ist für WebXR Pflicht). Auf der Quest einfach die URL im Browser öffnen.
-Die Spikes sind unter `https://artizzzt.msmr.co/#s1` … `#s4` erreichbar.
+Die Domain läuft auf einem eigenen Server. Ein GitHub-Webhook löst dort bei jedem Push einen `git pull` aus.
+HTTPS ist für WebXR Pflicht. Auf der Quest einfach die URL öffnen; die Spikes sind unter `#s1` … `#s4` erreichbar.
 
-## Einmalige Einrichtung (nicht automatisierbar, nur du als Repo-/Domain-Inhaber)
+## Offen (Server-Seite)
+Der Browser braucht den **gebauten** Output (`dist/`), nicht den TypeScript-Quellcode. Damit hängt es davon ab, was der Webhook nach dem Pull tut:
 
-1. **GitHub → Repo `01msmr/kan-artizzzt` → Settings → Pages → Source: "GitHub Actions".**
-2. **DNS bei der Domain `msmr.co`:** `CNAME`-Eintrag `artizzzt` → `01msmr.github.io`
-   (Subdomain, kein A-Record nötig). Die Datei `public/CNAME` im Repo enthält die Domain bereits.
-3. Nach der Propagation in Settings → Pages **"Enforce HTTPS"** aktivieren (das Zertifikat stellt GitHub aus).
+- **Variante A (empfohlen): Server baut selbst.** Nach dem Pull `npm ci && npm run build`, Webroot = `dist/`.
+- **Variante B: Build im Repo.** Eine GitHub Action baut bei Push auf `main` und schreibt `dist/` in einen Branch `deploy`.
+  Der Server pullt nur diesen Branch und liefert ihn direkt aus (kein Node auf dem Server nötig).
 
-## Ablauf
-- Push auf `main` → Workflow `Deploy (GitHub Pages)` baut (`npm run build`) und veröffentlicht `dist/`.
-- `CI`-Workflow läuft bei jedem Push/PR: Typecheck, Unit-Tests, Build, E2E (simulierte Quest 3).
-- Branch-Vorschauen gibt es nicht. Zum Testen eines Branches lokal `npm run dev` (siehe `docs/SPIKES.md`).
+Entscheidung steht aus (siehe docs/DECISIONS.md, offene Fragen).
 
 ## Hinweise
-- Der Build nutzt relative Pfade (`base: './'`), funktioniert also unter der Domain und unter `/<repo>/`.
-- Ohne gesetzte DNS-Einträge ist die Seite vorübergehend unter `https://01msmr.github.io/kan-artizzzt/` erreichbar, sobald Pages aktiv ist.
+- Der Build nutzt relative Pfade (`base: './'`), funktioniert also unter jedem Pfad.
+- `CI`-Workflow läuft bei jedem Push/PR: Typecheck, Unit-Tests, Build, E2E (simulierte Quest 3).
+- Lokal testen: `npm run dev` (siehe `docs/SPIKES.md`).
