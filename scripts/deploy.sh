@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Baut die App und kopiert dist/ in den Webroot (für den Webhook nach `git pull` auf main).
 #
-#   bash scripts/deploy.sh [ZIELVERZEICHNIS]      Standard: ../httpdocs (relativ zum Repo)
+#   bash scripts/deploy.sh [ZIELVERZEICHNIS]
+#
+# Standardziel: ./httpdocs, wenn das Repo direkt im Domain-Ordner liegt (Plesk: /artizzzt.msmr.co/ enthält httpdocs),
+# sonst ../httpdocs (Repo als Geschwisterordner von httpdocs).
 #
 # Umgebungsvariablen (optional):
 #   DEPLOY_TARGET   Zielverzeichnis statt Argument
@@ -12,7 +15,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$(pwd -P)"
-TARGET_ARG="${1:-${DEPLOY_TARGET:-../httpdocs}}"
+if [ -n "${1:-}" ]; then TARGET_ARG="$1"
+elif [ -n "${DEPLOY_TARGET:-}" ]; then TARGET_ARG="$DEPLOY_TARGET"
+elif [ -d httpdocs ]; then TARGET_ARG="httpdocs"
+else TARGET_ARG="../httpdocs"; fi
 
 if [ -n "${NODE_BIN_DIR:-}" ]; then export PATH="$NODE_BIN_DIR:$PATH"; fi
 command -v node >/dev/null || { echo "node nicht gefunden (NODE_BIN_DIR setzen)" >&2; exit 1; }

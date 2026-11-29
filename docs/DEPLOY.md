@@ -6,7 +6,7 @@ Der Webhook zieht `main`. Danach baut der Server die App selbst und kopiert `dis
 Push auf main ──► Webhook: git pull ──► bash scripts/deploy.sh ──► npm ci, npm run build ──► dist/ → httpdocs/
 ```
 
-`scripts/deploy.sh` baut zuerst und kopiert erst bei Erfolg. Schlägt der Build fehl, bleibt die alte Seite unverändert.
+`scripts/deploy.sh` baut zuerst und kopiert erst bei Erfolg (Ziel `./httpdocs`, sonst `../httpdocs`). Schlägt der Build fehl, bleibt die alte Seite unverändert.
 `.well-known` (Let's Encrypt) und `cgi-bin` im Webroot bleiben erhalten, alles andere wird ersetzt.
 `public/.htaccess` (landet in `dist/`) leitet auf HTTPS um und setzt Cache-Header.
 
@@ -15,11 +15,26 @@ Push auf main ──► Webhook: git pull ──► bash scripts/deploy.sh ─�
 1. **Node-Version:** Unter *Node.js* für `artizzzt.msmr.co` eine **LTS-Version (22 oder neuer)** wählen, nicht die angezeigte `27.0.0-alpha`
    (Alpha-Builds sind für `npm ci`/Vite ein unnötiges Risiko). Die Node.js-*Anwendung* muss **nicht** aktiviert werden. Wir brauchen nur das `node`-Binary für den Build, die Seite ist statisch.
    Pfad des Binarys per SSH prüfen, z. B. `ls /opt/plesk/node/`; daraus ergibt sich `NODE_BIN_DIR=/opt/plesk/node/22/bin`.
-2. **Repo-Ordner:** das Repo **neben** `httpdocs` klonen (nicht hinein), z. B. `<Domain-Home>/kan-artizzzt`. Dann stimmt der Standard-Ziel `../httpdocs`.
-   Ist es anders, das Ziel als Argument oder per `DEPLOY_TARGET` setzen.
+2. **Repo-Ordner:** Das Repo liegt direkt im Domain-Ordner `/artizzzt.msmr.co/` (Plesk-Anwendungsstamm), `httpdocs` ist ein Unterordner davon:
+   ```
+   /artizzzt.msmr.co/
+   ├── httpdocs/     ← Dokumentenstamm (unverändert), enthält nur den fertigen Build
+   ├── src/, docs/, scripts/, package.json …   ← Repo (Quellcode liegt außerhalb des Webroots)
+   └── logs/, …      ← Plesk-Ordner, bleiben unberührt
+   ```
+   Der Ordner ist nicht leer, deshalb kein `git clone`, sondern einmalig per SSH (voller Pfad des Domain-Ordners, z. B. unter `/var/www/vhosts/…`):
+   ```bash
+   cd /artizzzt.msmr.co
+   git init -b main
+   git remote add origin https://github.com/01msmr/kan-artizzzt.git   # privates Repo: Deploy-Key oder Token
+   git fetch origin main
+   git checkout -B main origin/main      # bricht ab, falls Dateien kollidieren, statt etwas zu überschreiben
+   ```
+   `httpdocs/` steht in `.gitignore`. Das Standardziel des Skripts ist `./httpdocs`.
+   Liegt das Repo woanders, Ziel als Argument oder per `DEPLOY_TARGET` angeben (ein Geschwisterordner von `httpdocs` funktioniert mit dem Standard `../httpdocs`).
 3. **Webhook-Aktion** nach dem Pull von `main`:
    ```bash
-   cd <Domain-Home>/kan-artizzzt && git pull origin main && NODE_BIN_DIR=/opt/plesk/node/22/bin bash scripts/deploy.sh
+   cd /artizzzt.msmr.co && git pull --ff-only origin main && NODE_BIN_DIR=/opt/plesk/node/22/bin bash scripts/deploy.sh
    ```
    (Plesk-Git-Erweiterung: dasselbe unter *Zusätzliche Deploy-Aktionen*.)
 4. **HTTPS:** in Plesk unter *SSL/TLS-Zertifikate* Let's Encrypt für die Subdomain aktivieren. WebXR läuft nur mit HTTPS.
