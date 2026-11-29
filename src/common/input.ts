@@ -61,12 +61,16 @@ export class Input {
       this.grips.push(g);
     }
     const el = renderer.domElement;
-    el.addEventListener('pointermove', (e) => {
+    const setMouse = (e: PointerEvent) => {
       const r = el.getBoundingClientRect();
       this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    });
-    el.addEventListener('pointerdown', () => { this.mouseDown = true; });
+    };
+    el.addEventListener('pointermove', setMouse);
+    // Touch kennt kein Hovern: Die Position gilt erst mit dem ersten Event. Ohne das hier würde ein neuer Strich
+    // am LETZTEN Ort beginnen und dann zum Berührungspunkt springen (gerade Verbindungslinie).
+    el.addEventListener('pointerdown', (e) => { setMouse(e); this.mouseDown = true; });
     window.addEventListener('pointerup', () => { this.mouseDown = false; });
+    window.addEventListener('pointercancel', () => { this.mouseDown = false; });
     window.addEventListener('keydown', (e) => this.keys.add(e.key.toLowerCase()));
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
   }
