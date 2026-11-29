@@ -124,3 +124,54 @@ describe('SegmentPainter: Striche', () => {
     near(center, A); near(edgeIn, A); near(edgeOut, 0, 2);
   });
 });
+
+describe('Zeigereingabe (Touch/Maus)', () => {
+  it('neuer Strich beginnt am Berührungspunkt, ohne Verbindungslinie zum letzten Ort', async () => {
+    const { page: p } = await openDesktop(env, 's2');
+    await p.setViewportSize({ width: 1000, height: 700 });
+    await p.waitForTimeout(500);
+    const A = { x: 350, y: 300 }, B = { x: 650, y: 450 };
+
+    // 1. Strich bei A mit echten Mausereignissen
+    await p.mouse.move(A.x, A.y); await p.mouse.down();
+    await p.mouse.move(A.x + 20, A.y); await p.waitForTimeout(80);
+    await p.mouse.up(); await p.waitForTimeout(80);
+
+    const result = await p.evaluate(async ({ A, B }) => {
+      const k = (window as any).__kan; const app = k.app; const poster = k.spike.poster;
+      const segs: number[][] = [];
+      const orig = poster.painter.add.bind(poster.painter);
+      poster.painter.add = (s: any) => { segs.push([s.ax, s.ay, s.bx, s.by]); return orig(s); };
+      const px = (pt: { x: number; y: number }) => {
+        const r = app.renderer.domElement.getBoundingClientRect();
+        const ray = (app.input as any).ray;
+        ray.setFromCamera({ x: ((pt.x - r.left) / r.width) * 2 - 1, y: -((pt.y - r.top) / r.height) * 2 + 1 }, app.camera);
+        return poster.intersect(ray.ray.origin, ray.ray.direction)?.px;
+      };
+      const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+      const canvas = app.renderer.domElement as HTMLCanvasElement;
+      const ev = (type: string, pt: { x: number; y: number }) =>
+        new PointerEvent(type, { clientX: pt.x, clientY: pt.y, bubbles: true, pointerType: 'touch' });
+      // Finger setzt bei B auf: pointerdown OHNE vorheriges pointermove (so verhält sich Touch)
+      canvas.dispatchEvent(ev('pointerdown', B));
+      await wait(120);
+      canvas.dispatchEvent(ev('pointermove', { x: B.x + 14, y: B.y }));
+      await wait(120);
+      window.dispatchEvent(ev('pointerup', { x: B.x + 14, y: B.y }));
+      await wait(60);
+      const a = px(A), b = px(B);
+      return { segs, a: a && [a.x, a.y], b: b && [b.x, b.y] };
+    }, { A, B });
+
+    expect(result.a && result.b).toBeTruthy();
+    const [ax, ay] = result.a!, [bx, by] = result.b!;
+    expect(Math.hypot(ax - bx, ay - by)).toBeGreaterThan(300); // A und B liegen weit auseinander
+    expect(result.segs.length).toBeGreaterThan(0);
+    for (const [x0, y0, x1, y1] of result.segs) {
+      for (const [x, y] of [[x0, y0], [x1, y1]]) {
+        expect(Math.hypot(x - bx, y - by), `Punkt (${x.toFixed(0)}, ${y.toFixed(0)}) nicht nahe B`).toBeLessThan(80);
+        expect(Math.hypot(x - ax, y - ay), `Punkt (${x.toFixed(0)}, ${y.toFixed(0)}) nahe dem alten Ort A`).toBeGreaterThan(200);
+      }
+    }
+  });
+});
