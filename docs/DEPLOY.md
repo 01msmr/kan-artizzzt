@@ -1,49 +1,43 @@
 # Deployment: https://artizzzt.msmr.co (netcup, Plesk)
 
-Der Webhook zieht `main`. Danach baut der Server die App selbst und kopiert `dist/` in den Webroot.
+Die Git-Bereitstellungsaktion von Plesk erreicht auf diesem Webspace kein Node (sie läuft ohne Zugriff auf `/opt/plesk/node`).
+Deshalb baut **GitHub** die App, und Plesk zieht nur den fertigen Build.
 
 ```
-Push auf main ──► Webhook: git pull ──► bash scripts/deploy.sh ──► npm ci, npm run build ──► dist/ → httpdocs/
+Push/Merge auf main ──► GitHub Action "Build deploy branch" (Typecheck, Tests, Build)
+                              │  hängt dist/ als Commit an den Branch `deploy`
+                              ▼
+                  GitHub-Webhook ──► Plesk Git zieht `deploy` ──► Dateien nach httpdocs/
 ```
 
-`scripts/deploy.sh` baut zuerst und kopiert erst bei Erfolg (Ziel `./httpdocs`, sonst `../httpdocs`). Schlägt der Build fehl, bleibt die alte Seite unverändert.
-`.well-known` (Let's Encrypt) und `cgi-bin` im Webroot bleiben erhalten, alles andere wird ersetzt.
-`public/.htaccess` (landet in `dist/`) leitet auf HTTPS um und setzt Cache-Header.
+- `.github/workflows/deploy.yml` läuft bei jedem Push auf `main`. Nur bei grünem Typecheck und grünen Tests wird gebaut und veröffentlicht.
+- `scripts/publish-dist.sh` schreibt `dist/` als **normalen Fast-Forward-Commit** in den Branch `deploy` (kein Force-Push, damit Plesks Pull nie auf umgeschriebener Historie scheitert).
+  Ändert sich der Build nicht, entsteht kein Commit.
+- `public/.htaccess` (liegt im Build): HTTPS-Weiterleitung, HTML ohne Cache, gehashte Assets lange gecacht.
+- `.github/workflows/ci.yml` prüft zusätzlich bei jedem Push/PR (inklusive E2E mit simulierter Quest 3).
 
-## Einrichtung in Plesk
+## Einrichtung in Plesk (einmalig)
 
-1. **Node-Version:** Unter *Node.js* für `artizzzt.msmr.co` eine **LTS-Version (22 oder neuer)** wählen, nicht die angezeigte `27.0.0-alpha`
-   (Alpha-Builds sind für `npm ci`/Vite ein unnötiges Risiko). Die Node.js-*Anwendung* muss **nicht** aktiviert werden. Wir brauchen nur das `node`-Binary für den Build, die Seite ist statisch.
-   Pfad des Binarys per SSH prüfen, z. B. `ls /opt/plesk/node/`; daraus ergibt sich `NODE_BIN_DIR=/opt/plesk/node/22/bin`.
-2. **Repo-Ordner:** Das Repo liegt direkt im Domain-Ordner `/artizzzt.msmr.co/` (Plesk-Anwendungsstamm), `httpdocs` ist ein Unterordner davon:
-   ```
-   /artizzzt.msmr.co/
-   ├── httpdocs/     ← Dokumentenstamm (unverändert), enthält nur den fertigen Build
-   ├── src/, docs/, scripts/, package.json …   ← Repo (Quellcode liegt außerhalb des Webroots)
-   └── logs/, …      ← Plesk-Ordner, bleiben unberührt
-   ```
-   Der Ordner ist nicht leer, deshalb kein `git clone`, sondern einmalig per SSH (voller Pfad des Domain-Ordners, z. B. unter `/var/www/vhosts/…`):
-   ```bash
-   cd /artizzzt.msmr.co
-   git init -b main
-   git remote add origin https://github.com/01msmr/kan-artizzzt.git   # privates Repo: Deploy-Key oder Token
-   git fetch origin main
-   git checkout -B main origin/main      # bricht ab, falls Dateien kollidieren, statt etwas zu überschreiben
-   ```
-   `httpdocs/` steht in `.gitignore`. Das Standardziel des Skripts ist `./httpdocs`.
-   Liegt das Repo woanders, Ziel als Argument oder per `DEPLOY_TARGET` angeben (ein Geschwisterordner von `httpdocs` funktioniert mit dem Standard `../httpdocs`).
-3. **Webhook-Aktion** nach dem Pull von `main`:
-   ```bash
-   cd /artizzzt.msmr.co && git pull --ff-only origin main && NODE_BIN_DIR=/opt/plesk/node/22/bin bash scripts/deploy.sh
-   ```
-   (Plesk-Git-Erweiterung: dasselbe unter *Zusätzliche Deploy-Aktionen*.)
-4. **HTTPS:** in Plesk unter *SSL/TLS-Zertifikate* Let's Encrypt für die Subdomain aktivieren. WebXR läuft nur mit HTTPS.
-5. Prüfen: `https://artizzzt.msmr.co/#s2` auf der Quest öffnen.
+1. **Git → Repository `kan-artizzzt` → Repository-Einstellungen:**
+   - **Branch: `deploy`** (statt `main`)
+   - **Bereitstellungspfad:** `httpdocs` (also `/artizzzt.msmr.co/httpdocs/`)
+   - **Zusätzliche Bereitstellungsaktionen:** deaktivieren/leeren
+2. **Dokumentenstamm:** wieder `/artizzzt.msmr.co/httpdocs` (falls er zwischenzeitlich auf `dist` stand).
+3. **SSL/TLS:** Let's-Encrypt-Zertifikat für `artizzzt.msmr.co` aktiv (WebXR läuft nur mit HTTPS).
+4. **GitHub-Webhook** (Repo → Settings → Webhooks) bleibt wie er ist: Push-Event, Payload-URL aus Plesk.
+5. Optionaler Aufräumschritt: Die früher bereitgestellten Quellcode-Dateien (`src/`, `docs/`, `tests/`, `node_modules/`, `dist/`, `package.json` … direkt in `/artizzzt.msmr.co/`)
+   werden nicht mehr gebraucht und können im Dateimanager gelöscht werden. **Nicht löschen:** `httpdocs/`, `logs/` und andere Plesk-Ordner.
+6. Alte Dateien in `httpdocs`, die nicht aus dem Build stammen, bei Bedarf einmal von Hand entfernen
+   (`.well-known` und `cgi-bin` behalten). Plesk legt nur die Dateien aus `deploy` ab und räumt fremde nicht zwingend auf.
 
-## Hinweise
-- Der erste Lauf installiert alle Dev-Abhängigkeiten (`npm ci`, einige hundert MB, dauert ein bis zwei Minuten).
-  Hat der Webhook ein kurzes Zeitlimit, die Deploy-Aktion im Hintergrund starten (`nohup … &`) und die Ausgabe in eine Logdatei leiten.
-- Der Build braucht Node >= 18 (das Skript prüft das).
-- Das Skript verweigert unsichere Ziele (`/`, Home, das Repo selbst oder ein Ordner, der das Repo enthält).
-- CI (`ci.yml`) prüft Typecheck, Unit-Tests, Build und E2E auf GitHub, der Server testet nicht.
+## Ablauf eines Updates
+1. Änderung nach `main` mergen.
+2. GitHub-Action läuft (ca. 1–2 Minuten) und aktualisiert `deploy`.
+3. Der Webhook stößt Plesk an, die Seite ist aktuell. Kontrolle: Plesk → Git → „Neueste Commits“ zeigt `Build <kurze SHA>`.
+
+## Probleme
+- **Seite nicht aktuell:** GitHub → Actions → „Build deploy branch“ ansehen. Ist der Lauf grün, gibt es auf `deploy` einen neuen Commit `Build …`.
+  Dann in Plesk **„Jetzt Pull ausführen“** und **„Jetzt bereitstellen“**.
+- **Notlösung ohne GitHub:** Plesk → Node.js → „Node.js-Befehle ausführen“: `ci`, dann `run build` (erzeugt `/artizzzt.msmr.co/dist`).
+  Das ist nur nutzbar, wenn der Dokumentenstamm auf `dist` steht.
 - Lokal: `npm run dev` (siehe `docs/SPIKES.md`).
