@@ -1,0 +1,134 @@
+import * as THREE from 'three';
+
+export type Btn = 'trigger' | 'squeeze' | 'a' | 'b';
+
+export class Hand {
+  valid = false;
+  origin = new THREE.Vector3();             // Ursprung des Zielstrahls (targetRay)
+  dir = new THREE.Vector3(0, 0, -1);        // Richtung des Zielstrahls
+  gripPos = new THREE.Vector3();
+  gripQuat = new THREE.Quaternion();
+  trigger = 0;                              // analog 0..1
+  squeeze = 0;
+  a = false;                                // A (rechts) bzw. X (links)
+  b = false;                                // B (rechts) bzw. Y (links)
+  stickX = 0;
+  stickY = 0;
+  private prev: Record<Btn, boolean> = { trigger: false, squeeze: false, a: false, b: false };
+
+  held(k: Btn): boolean { return this.cur(k); }
+  pressed(k: Btn): boolean { return this.cur(k) && !this.prev[k]; }
+  released(k: Btn): boolean { return !this.cur(k) && this.prev[k]; }
+  endFrame(): void {
+    for (const k of ['trigger', 'squeeze', 'a', 'b'] as Btn[]) this.prev[k] = this.cur(k);
+  }
+  private cur(k: Btn): boolean {
+    if (!this.valid) return false;
+    switch (k) {
+      case 'trigger': return this.trigger > 0.5;
+      case 'squeeze': return this.squeeze > 0.5;
+      case 'a': return this.a;
+      case 'b': return this.b;
+    }
+  }
+}
+
+/**
+ * Einheitliche Eingabe: In XR kommen beide Controller (6DoF-Pose, analoger Trigger, Buttons),
+ * am Desktop simulieren Maus + Tasten (A, B, T) die rechte bzw. linke Hand.
+ */
+export class Input {
+  readonly left = new Hand();
+  readonly right = new Hand();
+  private controllers: THREE.Group[] = [];
+  private grips: THREE.Group[] = [];
+  private sources: (XRInputSource | null)[] = [null, null];
+  private mouse = new THREE.Vector2();
+  private mouseDown = false;
+  private keys = new Set<string>();
+  private ray = new THREE.Raycaster();
+  private tmpDir = new THREE.Vector3();
+  private tmpScale = new THREE.Vector3();
+
+  constructor(private renderer: THREE.WebGLRenderer, private camera: THREE.Camera, scene: THREE.Scene) {
+    for (let i = 0; i < 2; i++) {
+      const c = renderer.xr.getController(i);
+      const g = renderer.xr.getControllerGrip(i);
+      c.addEventListener('connected', (e: any) => { this.sources[i] = e.data as XRInputSource; });
+      c.addEventListener('disconnected', () => { this.sources[i] = null; });
+      scene.add(c, g);
+      this.controllers.push(c);
+      this.grips.push(g);
+    }
+    const el = renderer.domElement;
+    el.addEventListener('pointermove', (e) => {
+      const r = el.getBoundingClientRect();
+      this.mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    });
+    el.addEventListener('pointerdown', () => { this.mouseDown = true; });
+    window.addEventListener('pointerup', () => { this.mouseDown = false; });
+    window.addEventListener('keydown', (e) => this.keys.add(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+  }
+
+  grip(i: number): THREE.Group { return this.grips[i]; }
+  controller(i: number): THREE.Group { return this.controllers[i]; }
+
+  update(): void {
+    if (this.renderer.xr.isPresenting) this.updateXR(); else this.updateDesktop();
+  }
+
+  endFrame(): void { this.left.endFrame(); this.right.endFrame(); }
+
+  private updateDesktop(): void {
+    this.left.valid = true;
+    this.left.trigger = this.keys.has('t') ? 1 : 0;
+    const h = this.right;
+    this.ray.setFromCamera(this.mouse, this.camera);
+    h.valid = true;
+    h.origin.copy(this.ray.ray.origin);
+    h.dir.copy(this.ray.ray.direction);
+    h.gripPos.copy(h.origin);
+    h.trigger = this.mouseDown ? 1 : 0;
+    h.a = this.keys.has('a');
+    h.b = this.keys.has('b');
+    h.squeeze = this.keys.has('g') ? 1 : 0;
+  }
+
+  private updateXR(): void {
+    this.left.valid = false;
+    this.right.valid = false;
+    for (let i = 0; i < 2; i++) {
+      const src = this.sources[i];
+      if (!src) continue;
+      const h = src.handedness === 'left' ? this.left : this.right;
+      const c = this.controllers[i];
+      const g = this.grips[i];
+      c.updateMatrixWorld(true);
+      g.updateMatrixWorld(true);
+      h.valid = c.visible;
+      h.origin.setFromMatrixPosition(c.matrixWorld);
+      h.dir.set(0, 0, -1).transformDirection(c.matrixWorld);
+      g.matrixWorld.decompose(h.gripPos, h.gripQuat, this.tmpScale);
+      const gp = src.gamepad;
+      if (gp) {
+        h.trigger = gp.buttons[0]?.value ?? 0;
+        h.squeeze = gp.buttons[1]?.value ?? 0;
+        h.a = !!gp.buttons[4]?.pressed;
+        h.b = !!gp.buttons[5]?.pressed;
+        h.stickX = gp.axes[2] ?? 0;
+        h.stickY = gp.axes[3] ?? 0;
+      }
+    }
+  }
+
+  /** Haptik (Intensität 0..1, Dauer ms). Gibt es nur in XR. */
+  pulse(h: Hand, intensity: number, ms: number): void {
+    const idx = this.sources.findIndex((s) => s && (s.handedness === 'left') === (h === this.left));
+    const act: any = idx >= 0 ? (this.sources[idx]!.gamepad as any)?.hapticActuators?.[0] : null;
+    act?.pulse?.(intensity, ms);
+  }
+
+  /** Hilfsfunktion: normierte Richtung (Kopie). */
+  dirOf(h: Hand): THREE.Vector3 { return this.tmpDir.copy(h.dir); }
+}

@@ -1,0 +1,109 @@
+import { CAPS } from './cans';
+import { CanState } from './cans';
+import { distance, type Vec3 } from './vec';
+
+export interface CanSlot {
+  id: string;
+  colorId: string;
+  /** Position relativ zum Regal (x rechts, y oben, z von der Wand weg), in Metern. */
+  pos: Vec3;
+  can: CanState | null;
+  respawnIn: number;
+}
+
+export interface CapSlot { id: string; capId: string; pos: Vec3; }
+
+export interface ShelfOptions {
+  colorIds: string[];
+  /** true: leere Plätze füllen sich mit frischen Dosen. false ("Knappheits-Modus"): begrenzter Vorrat. */
+  replenish?: boolean;
+  respawnSec?: number;
+  /** Nur im Knappheits-Modus: Dosen pro Farbe insgesamt (inkl. der im Regal stehenden). */
+  stockPerColor?: number;
+  snapRadius?: number;
+  columns?: number;
+}
+
+export type ReturnResult = { kind: 'slot'; slotId: string } | { kind: 'bin' } | { kind: 'rejected' };
+
+/** Wandregal: obere Böden = Dosen (nach Farbe), unterer Boden = Caps. Reine Logik, Rendering/Physik macht der Aufrufer. */
+export class WallShelf {
+  readonly canSlots: CanSlot[] = [];
+  readonly capSlots: CapSlot[] = [];
+  readonly replenish: boolean;
+  readonly respawnSec: number;
+  readonly snapRadius: number;
+  private reserve = new Map<string, number>();
+
+  constructor(opts: ShelfOptions) {
+    this.replenish = opts.replenish ?? true;
+    this.respawnSec = opts.respawnSec ?? 1.5;
+    this.snapRadius = opts.snapRadius ?? 0.08;
+    const cols = opts.columns ?? 6;
+    const dx = 0.12, rowY = [0.62, 0.34];
+    opts.colorIds.forEach((colorId, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      this.canSlots.push({
+        id: `can-${colorId}`, colorId,
+        pos: [(col - (cols - 1) / 2) * dx, rowY[row] ?? rowY[rowY.length - 1] - 0.28 * (row - 1), 0.05],
+        can: new CanState(colorId), respawnIn: 0,
+      });
+      this.reserve.set(colorId, this.replenish ? Infinity : Math.max(0, (opts.stockPerColor ?? 2) - 1));
+    });
+    CAPS.forEach((c, i) => this.capSlots.push({
+      id: `cap-${c.id}`, capId: c.id, pos: [(i - (CAPS.length - 1) / 2) * dx, 0.06, 0.04],
+    }));
+  }
+
+  slot(id: string): CanSlot {
+    const s = this.canSlots.find((x) => x.id === id);
+    if (!s) throw new Error(`Unbekannter Slot: ${id}`);
+    return s;
+  }
+
+  /** Dose aus dem Regal nehmen. Der Platz füllt sich nach `respawnSec`, wenn Vorrat da ist. */
+  takeCan(slotId: string): CanState | null {
+    const s = this.slot(slotId);
+    const can = s.can;
+    if (!can) return null;
+    s.can = null;
+    s.respawnIn = this.respawnSec;
+    return can;
+  }
+
+  /** Dose zurückgeben: leer → Eimer, sonst in den nächsten freien Slot ihrer Farbe in Reichweite. */
+  returnCan(can: CanState, localPos: Vec3): ReturnResult {
+    if (can.empty) return { kind: 'bin' };
+    let best: CanSlot | null = null;
+    let bestD = this.snapRadius;
+    for (const s of this.canSlots) {
+      if (s.colorId !== can.colorId || s.can) continue;
+      const d = distance(s.pos, localPos);
+      if (d <= bestD) { best = s; bestD = d; }
+    }
+    if (!best) return { kind: 'rejected' };
+    best.can = can;
+    best.respawnIn = 0;
+    return { kind: 'slot', slotId: best.id };
+  }
+
+  /** Zeit fortschreiben: leere Plätze füllen sich mit frischen Dosen. */
+  tick(dt: number): void {
+    for (const s of this.canSlots) {
+      if (s.can || s.respawnIn <= 0) continue;
+      s.respawnIn -= dt;
+      if (s.respawnIn > 0) continue;
+      const left = this.reserve.get(s.colorId) ?? 0;
+      if (left > 0) {
+        s.can = new CanState(s.colorId);
+        if (Number.isFinite(left)) this.reserve.set(s.colorId, left - 1);
+        s.respawnIn = 0;
+      } else s.respawnIn = 0;
+    }
+  }
+
+  remainingStock(colorId: string): number {
+    const slotHas = this.canSlots.find((s) => s.colorId === colorId)?.can ? 1 : 0;
+    return (this.reserve.get(colorId) ?? 0) + slotHas;
+  }
+}

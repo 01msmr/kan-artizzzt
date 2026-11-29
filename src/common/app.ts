@@ -1,0 +1,150 @@
+import * as THREE from 'three';
+import { LogPanel } from './logpanel';
+import { Input } from './input';
+
+export interface Spike {
+  title: string;
+  help: string[];
+  init(app: App): void | Promise<void>;
+  update(app: App, dt: number, frame?: XRFrame): void;
+  onSessionStart?(app: App, session: XRSession): void;
+  onSessionEnd?(app: App): void;
+}
+
+const OPTIONAL_FEATURES = [
+  'hit-test', 'plane-detection', 'anchors', 'mesh-detection', 'hand-tracking', 'layers',
+];
+
+export class App {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 50);
+  readonly log = new LogPanel();
+  readonly input: Input;
+  session: XRSession | null = null;
+  perf = { fps: 0, ms: 0 };
+  private lastT = 0;
+  private ms: number[] = [];
+  private panelAttached = false;
+
+  constructor(private spike: Spike) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.xr.enabled = true;
+    this.renderer.xr.setReferenceSpaceType('local-floor');
+    document.body.prepend(this.renderer.domElement);
+    this.scene.background = new THREE.Color(0x222831);
+    this.camera.position.set(0, 1.4, 0.7);
+    this.camera.lookAt(0, 1.4, -1.5);
+    this.input = new Input(this.renderer, this.camera, this.scene);
+    this.log.title = spike.title;
+    addEventListener('resize', () => {
+      this.camera.aspect = innerWidth / innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(innerWidth, innerHeight);
+    });
+    // Panel: am linken Controller (Handgelenk-Ansicht), sonst schwebend im Raum.
+    this.scene.add(this.log.mesh);
+    this.log.mesh.position.set(-0.9, 1.4, -1.0);
+    this.log.mesh.rotation.y = 0.5;
+    for (let i = 0; i < 2; i++) {
+      (this.input.controller(i) as any).addEventListener('connected', (e: any) => {
+        const src = e.data as XRInputSource;
+        if (src.handedness === 'left') this.attachPanelToLeft(i);
+        if (src.handedness !== 'left') this.addRayVisual(i);
+      });
+    }
+  }
+
+  private attachPanelToLeft(i: number): void {
+    if (this.panelAttached) return;
+    this.panelAttached = true;
+    const g = this.input.grip(i);
+    g.add(this.log.mesh);
+    this.log.mesh.position.set(0, 0.12, -0.02);
+    this.log.mesh.rotation.set(-Math.PI / 2.4, 0, 0);
+    this.log.mesh.scale.setScalar(0.9);
+  }
+
+  private addRayVisual(i: number): void {
+    const c = this.input.controller(i);
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
+    c.add(line);
+    c.add(new THREE.Mesh(new THREE.SphereGeometry(0.004), new THREE.MeshBasicMaterial({ color: 0xff3366 })));
+  }
+
+  async start(): Promise<void> {
+    await this.spike.init(this);
+    this.buildUi();
+    this.renderer.setAnimationLoop((time, frame) => this.frame(time, frame as XRFrame | undefined));
+  }
+
+  private frame(time: number, frame?: XRFrame): void {
+    const dt = this.lastT ? Math.min((time - this.lastT) / 1000, 0.1) : 0.016;
+    this.lastT = time;
+    this.ms.push(dt * 1000);
+    if (this.ms.length > 90) this.ms.shift();
+    const avg = this.ms.reduce((a, b) => a + b, 0) / this.ms.length;
+    this.perf = { fps: 1000 / avg, ms: avg };
+    this.input.update();
+    this.spike.update(this, dt, frame);
+    this.log.tick(time);
+    this.renderer.render(this.scene, this.camera);
+    this.input.endFrame();
+  }
+
+  private async enter(mode: 'immersive-ar' | 'immersive-vr'): Promise<void> {
+    try {
+      const session = await navigator.xr!.requestSession(mode, {
+        requiredFeatures: ['local-floor'],
+        optionalFeatures: OPTIONAL_FEATURES,
+      });
+      this.session = session;
+      this.scene.background = mode === 'immersive-ar' ? null : new THREE.Color(0x222831);
+      await this.renderer.xr.setSession(session);
+      session.addEventListener('end', () => {
+        this.session = null;
+        this.scene.background = new THREE.Color(0x222831);
+        this.spike.onSessionEnd?.(this);
+      });
+      this.log.log(`Session ${mode}`, 'features:', (session as any).enabledFeatures ?? 'n/a');
+      this.log.log('refresh', (session as any).frameRate ?? 'n/a', 'Hz');
+      this.apiReport();
+      this.spike.onSessionStart?.(this, session);
+    } catch (err) {
+      this.log.log('Session-Start fehlgeschlagen:', String(err));
+    }
+  }
+
+  /** Listet alle WebXR-Klassenmitglieder, die dieser Browser tatsächlich kennt (API-Discovery für M0). */
+  private apiReport(): void {
+    for (const n of ['XRSession', 'XRFrame', 'XRAnchor', 'XRPlane', 'XRMesh', 'XRHitTestResult']) {
+      const C = (window as any)[n];
+      const members = C ? Object.getOwnPropertyNames(C.prototype).filter((k) => k !== 'constructor') : null;
+      this.log.log(`API ${n}:`, members ? members.join(',') : 'FEHLT');
+    }
+  }
+
+  private buildUi(): void {
+    const ui = document.getElementById('ui')!;
+    ui.innerHTML = `<div><a href="#">← Menü</a> · <b>${this.spike.title}</b></div>
+      <div id="btns" style="margin:8px 0"></div>
+      <div style="opacity:.8">${this.spike.help.map((h) => `• ${h}`).join('<br>')}</div>
+      <div id="hudlog"></div>`;
+    (this.log as any).dom = document.getElementById('hudlog');
+    const btns = document.getElementById('btns')!;
+    const add = (label: string, mode: 'immersive-ar' | 'immersive-vr') => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.disabled = true;
+      b.onclick = () => this.enter(mode);
+      btns.appendChild(b);
+      navigator.xr?.isSessionSupported(mode).then((ok) => { b.disabled = !ok; this.log.log(mode, ok ? 'unterstützt' : 'NICHT unterstützt'); });
+    };
+    if (!navigator.xr) { btns.textContent = 'navigator.xr fehlt (kein Secure Context/WebXR).'; return; }
+    add('Enter AR (Passthrough)', 'immersive-ar');
+    add('Enter VR', 'immersive-vr');
+  }
+}
