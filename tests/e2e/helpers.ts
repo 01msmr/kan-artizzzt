@@ -25,7 +25,8 @@ export async function stopEnv(env: Env): Promise<void> {
 export interface Opened { page: Page; errors: string[]; }
 
 /** Öffnet einen Spike mit simulierter Quest 3 und startet die AR-Session. */
-export async function openSpike(env: Env, spike: string, opts: { environment?: string } = {}): Promise<Opened> {
+export async function openSpike(env: Env, spike: string, opts: { environment?: string; mode?: 'AR' | 'VR' } = {}): Promise<Opened> {
+  const mode = opts.mode ?? 'AR';
   const page = await env.browser.newPage({ viewport: { width: 900, height: 600 } });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -39,11 +40,11 @@ export async function openSpike(env: Env, spike: string, opts: { environment?: s
   if (opts.environment) {
     await page.evaluate((id) => (window as any).__iwer.device.sem.loadDefaultEnvironment(id), opts.environment);
   }
-  await page.waitForFunction(() => {
-    const b = [...document.querySelectorAll('#btns button')].find((x) => x.textContent?.includes('AR')) as HTMLButtonElement | undefined;
+  await page.waitForFunction((m) => {
+    const b = [...document.querySelectorAll('#btns button')].find((x) => x.textContent?.includes(m)) as HTMLButtonElement | undefined;
     return !!b && !b.disabled;
-  }, null, { timeout: 30000 });
-  await page.click('#btns button:has-text("AR")');
+  }, mode, { timeout: 30000 });
+  await page.click(`#btns button:has-text("${mode}")`);
   await page.waitForFunction(() => !!(window as any).__kan.app.session, null, { timeout: 30000 });
   return { page, errors };
 }
@@ -96,3 +97,6 @@ export async function openDesktop(env: Env, spike: string): Promise<Opened> {
   await page.waitForFunction(() => !!(window as any).__kan, null, { timeout: 30000 });
   return { page, errors };
 }
+
+export const squeeze = (page: Page, hand: 'left' | 'right', v: number) =>
+  page.evaluate(([h, val]) => (window as any).__iwer.device.controllers[h as string].updateButtonValue('squeeze', val), [hand, v] as const);

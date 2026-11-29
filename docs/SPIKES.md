@@ -71,6 +71,18 @@ Versatz der Restaurierung in cm, Verhalten nach Geräte-Neustart, nach Verschieb
 **Fällt durch → Fallback:** Poster als Bilddatei im Browser speichern und nach Neustart über 2-Punkt-Platzierung neu aufhängen,
 oder nativer Pfad (Spatial Anchors via Unity/Meta-SDK).
 
+## M1 – Poster-Platzierung (`#m1`)
+**Frage:** Lässt sich ein Poster mit zwei Punkten sauber an eine (echte) Wand hängen?
+**Ablauf:** AR starten. Mit dem rechten Controller auf eine Wand zielen, **Trigger** setzt Punkt A (links oben), dann Punkt B (rechts unten).
+Die grüne Vorschau zeigt das Rechteck, rot heißt ungültig (zu klein, andere Wand, Fenster/Bild). **B** wechselt das Seitenverhältnis,
+**Grip** bricht ab. Nach dem Aufhängen ziehen **Grip an einer Ecke** die Größe (nur solange nicht bemalt), **Trigger** sprüht, **A** leert das Poster,
+**Grip** daneben entfernt es.
+**Prüfen (echte Quest):** Sitzt das Poster plan an der echten Wand (kein sichtbarer Versatz/Schweben)? Werden Fenster und Bilder abgelehnt, echte Wände angenommen?
+Stimmt die Größe mit einem Maßband (Poster 1 m breit = 1 m)? Wie verhält sich die Wandebene bei Kopfbewegung (Drift)?
+**Ohne Raum-Setup/ohne `plane-detection`** läuft derselbe Spike im virtuellen Raum (Ziegelwände, ein Fenster und ein Bild zum Ablehnen).
+**Automatisch getestet** (`tests/e2e/m1.test.ts`, `src/walls/planes.test.ts`, `src/core/*`): Lage/Größe exakt, abgelehnte Flächen, Eck-Griffe,
+Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des simulierten Wohnzimmers (Ecken in der Wandebene ±2 mm).
+
 ## Ergebnisse (bitte nach jedem Lauf ausfüllen)
 
 | Spike | Datum | Gerät/Firmware/Browser | Ergebnis | Bestanden? |
@@ -79,6 +91,7 @@ oder nativer Pfad (Spatial Anchors via Unity/Meta-SDK).
 | S2 | | | | |
 | S3 | | | | |
 | S4 | | | | |
+| M1 | | | | |
 
 ## Bekannte Grenzen des Spike-Codes
 - Nur am Desktop getestet (Headless-Chromium, Software-GL). Alle XR-spezifischen Pfade (Controllerpose, Plane Detection, Anchors,

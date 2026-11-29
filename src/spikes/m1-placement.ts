@@ -1,0 +1,249 @@
+import * as THREE from 'three';
+import type { App, Spike } from '../common/app';
+import { Stroke } from '../common/painter';
+import { CAPS, computeSpray } from '../common/spray';
+import { PosterPlacementTool, type PreviewReason } from '../core/placement';
+import { corner, rectFromPoints, type Corner, type PosterRect, type WallHit } from '../core/posterMath';
+import type { Vec3 } from '../core/vec';
+import { PlacedPoster } from '../poster/placedPoster';
+import { MrWallProvider } from '../walls/mrWall';
+import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
+import { buildRoomView } from '../walls/virtualRoomView';
+
+const ASPECTS: { name: string; v: number | null }[] = [
+  { name: 'frei', v: null }, { name: 'A quer', v: Math.SQRT2 }, { name: 'A hoch', v: Math.SQRT1_2 }, { name: '16:9', v: 16 / 9 }, { name: '1:1', v: 1 },
+];
+const REASON: Record<PreviewReason, string> = {
+  ok: '', tooSmall: 'zu klein (min. 20 cm)', degenerate: 'Punkte zu nah', otherWall: 'andere Wand', noWall: 'keine Wand', notPlaceable: 'hier nicht (Fenster/Bild/…)',
+};
+const OPPOSITE: Record<Corner, Corner> = { topLeft: 'bottomRight', bottomRight: 'topLeft', topRight: 'bottomLeft', bottomLeft: 'topRight' };
+const DESKTOP_DIST = 0.15;
+const DESKTOP_DWELL_FRAMES = 3;
+const tup = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
+
+/**
+ * M1: Poster-Platzierung. Zwei Punkte (links oben, rechts unten), Vorschau, Klebestreifen, Eck-Griffe zum Anpassen, dann sprühen.
+ * Wände kommen aus einem `WallProvider`: virtueller Raum (Desktop/VR) oder erkannte Raumebenen (MR, Plane Detection).
+ */
+export class M1Placement implements Spike {
+  title = 'M1 · Poster-Platzierung';
+  help = [
+    'Trigger: Punkt A (links oben), dann Punkt B (rechts unten) · Grip: abbrechen bzw. Poster entfernen',
+    'B: Seitenverhältnis (frei / A quer / A hoch / 16:9 / 1:1) · Grip an einer Ecke: Größe ziehen (nur solange nicht bemalt)',
+    'Nach dem Aufhängen: Trigger sprüht auf dem Poster · A: Poster leeren',
+    'Fenster/Bilder werden nicht beklebt. Desktop: Maus + Tasten A/B/G',
+  ];
+
+  // für Tests/Diagnose öffentlich
+  tool = new PosterPlacementTool();
+  poster: PlacedPoster | null = null;
+  provider: WallProvider = new StaticWallProvider(virtualRoom());
+  mr: MrWallProvider | null = null;
+  drag: { corner: Corner; opposite: Vec3 } | null = null;
+
+  private room!: THREE.Group;
+  private previewGroup = new THREE.Group();
+  private previewFill!: THREE.Mesh;
+  private previewLine!: THREE.LineLoop;
+  private pin = new THREE.Mesh(new THREE.SphereGeometry(0.012), new THREE.MeshBasicMaterial({ color: 0x4fc3f7 }));
+  private reticle = new THREE.Mesh(new THREE.RingGeometry(0.012, 0.018, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+  private aspectIdx = 0;
+  private armed = true;
+  private stroke: Stroke | null = null;
+  private message = '';
+  private lastReport = 0;
+
+  init(app: App): void {
+    this.room = buildRoomView(virtualRoom());
+    app.scene.add(this.room);
+
+    this.previewGroup.matrixAutoUpdate = false;
+    this.previewFill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x66bb6a, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+    this.previewLine = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([x, y]) => new THREE.Vector3(x, y, 0))),
+      new THREE.LineBasicMaterial({ color: 0x66bb6a }),
+    );
+    this.previewGroup.add(this.previewFill, this.previewLine);
+    this.previewGroup.visible = false;
+    this.pin.visible = false;
+    this.reticle.visible = false;
+    this.reticle.renderOrder = 20;
+    app.scene.add(this.previewGroup, this.pin, this.reticle);
+
+    // Desktop-Ansicht: näher an die Rückwand
+    app.camera.position.set(0, 1.5, -1.6);
+    app.camera.lookAt(0, 1.5, -4.5);
+  }
+
+  onSessionStart(app: App, session: XRSession): void {
+    const feats = (session as any).enabledFeatures as string[] | undefined;
+    const blend = (session as any).environmentBlendMode as string | undefined;
+    const ar = blend ? blend !== 'opaque' : true;
+    if (ar && feats?.includes('plane-detection')) {
+      this.mr = new MrWallProvider();
+      this.provider = this.mr;
+      this.room.visible = false;
+      app.log.log('Wände: erkannte Raumebenen (nur Label "wall" ist platzierbar)');
+    } else {
+      this.mr = null;
+      this.provider = new StaticWallProvider(virtualRoom());
+      app.log.log('Wände: virtueller Raum' + (ar ? ' (plane-detection fehlt)' : ''));
+    }
+  }
+
+  onSessionEnd(): void {
+    this.mr = null;
+    this.provider = new StaticWallProvider(virtualRoom());
+    this.room.visible = true;
+  }
+
+  update(app: App, dt: number, frame?: XRFrame): void {
+    const h = app.input.right;
+    if (this.mr && frame) {
+      const ref = app.renderer.xr.getReferenceSpace();
+      if (ref) this.mr.update(frame, ref);
+    }
+    const o = tup(h.origin), d = tup(h.dir);
+    const wallHit = h.valid ? this.provider.raycast(o, d) : null;
+
+    this.updateReticle(wallHit);
+    if (!this.poster) this.placing(app, h, wallHit); else this.placed(app, h, o, d);
+    if (this.poster) { this.poster.update(dt); this.poster.painter.flush(); }
+    this.report(app, wallHit);
+  }
+
+  // ---------------- Platzieren ----------------
+
+  private placing(app: App, h: App['input']['right'], wallHit: (WallHit & { t: number }) | null): void {
+    const preview = this.tool.hover(wallHit);
+
+    if (h.pressed('b')) {
+      this.aspectIdx = (this.aspectIdx + 1) % ASPECTS.length;
+      this.tool.setAspect(ASPECTS[this.aspectIdx].v);
+    }
+    if (h.pressed('squeeze')) {
+      this.tool.cancel();
+      if (this.tool.state === 'cancelled') this.tool.reset();
+      app.input.pulse(h, 0.2, 40);
+    }
+    if (h.pressed('trigger')) {
+      const ev = this.tool.trigger();
+      if (ev === 'pinA') { app.input.pulse(h, 0.4, 40); this.message = ''; }
+      else if (ev === 'confirmed') { this.createPoster(app, this.tool.result!); app.input.pulse(h, 0.8, 90); }
+      else if (ev === 'rejected') {
+        app.input.pulse(h, 0.25, 30);
+        this.message = this.tool.state === 'idle'
+          ? (wallHit && wallHit.placeable === false ? `hier nicht: ${wallHit.label}` : wallHit ? 'zu schräg (keine senkrechte Wand)' : 'keine Wand getroffen')
+          : REASON[preview.reason];
+      }
+    }
+
+    // Vorschau
+    const a = this.tool.a;
+    this.pin.visible = this.tool.state === 'placingB' && !!a;
+    if (a) this.pin.position.set(a.point[0] + a.normal[0] * 0.006, a.point[1] + a.normal[1] * 0.006, a.point[2] + a.normal[2] * 0.006);
+    const r = this.tool.state === 'placingB' ? this.tool.preview.rect : null;
+    this.previewGroup.visible = !!r;
+    if (r) {
+      this.setBasis(this.previewGroup, r, 0.004);
+      const col = this.tool.preview.valid ? 0x66bb6a : 0xef5350;
+      (this.previewFill.material as THREE.MeshBasicMaterial).color.set(col);
+      (this.previewLine.material as THREE.LineBasicMaterial).color.set(col);
+    }
+  }
+
+  private setBasis(g: THREE.Object3D, r: PosterRect, offset: number): void {
+    const right = new THREE.Vector3(...r.right).multiplyScalar(r.width);
+    const up = new THREE.Vector3(...r.up).multiplyScalar(r.height);
+    const n = new THREE.Vector3(...r.normal);
+    g.matrix.makeBasis(right, up, n).setPosition(new THREE.Vector3(...r.center).addScaledVector(n, offset));
+    g.matrixWorldNeedsUpdate = true;
+  }
+
+  private createPoster(app: App, rect: PosterRect): void {
+    this.poster = new PlacedPoster(app.renderer, rect);
+    app.scene.add(this.poster.group);
+    this.poster.setHandlesVisible(true);
+    this.poster.slap();
+    this.armed = false; // Trigger erst loslassen, sonst wird beim Bestätigen sofort gesprüht
+    this.previewGroup.visible = false;
+    this.pin.visible = false;
+    this.message = '';
+  }
+
+  // ---------------- Aufgehängt: Griffe, Sprühen ----------------
+
+  private placed(app: App, h: App['input']['right'], o: Vec3, d: Vec3): void {
+    const poster = this.poster!;
+    const pt = h.valid ? poster.planePoint(o, d) : null;
+    const near = pt && !poster.locked ? poster.cornerNear(pt) : null;
+    poster.highlight(this.drag?.corner ?? near);
+
+    if (h.pressed('squeeze')) {
+      if (near) {
+        this.endStroke();
+        this.drag = { corner: near, opposite: corner(poster.rect, OPPOSITE[near]) };
+        app.input.pulse(h, 0.3, 40);
+      } else {
+        this.endStroke();
+        poster.dispose();
+        this.poster = null;
+        this.tool.reset();
+        return;
+      }
+    }
+
+    if (this.drag) {
+      if (h.held('squeeze')) {
+        if (pt) {
+          const r = rectFromPoints(this.drag.opposite, pt, poster.rect.normal, this.tool.opts);
+          if (r && r.valid) poster.setRect(r.rect);
+        }
+      } else { poster.reallocate(); this.drag = null; }
+      return;
+    }
+
+    if (!this.armed && h.trigger < 0.2) this.armed = true;
+    if (h.pressed('a')) { this.endStroke(); poster.painter.clear(); }
+
+    const hit = h.valid && this.armed && h.trigger > 0.05 ? poster.intersect(o, d) : null;
+    if (hit) {
+      const cap = CAPS[1];
+      const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
+      const sp = computeSpray(dist, cap, h.trigger, 1 / 72);
+      poster.painter.setBrush(cap.soft, cap.grain);
+      this.stroke ??= new Stroke(poster.painter, new THREE.Color(0xe53935), app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES);
+      this.stroke.extend(hit.px.x, hit.px.y, Math.max(0.6, sp.radiusM * poster.pxPerM), sp.flow);
+      poster.lock();
+      app.input.pulse(h, 0.15 + 0.35 * h.trigger, 30);
+    } else this.endStroke();
+  }
+
+  private endStroke(): void { this.stroke?.end(); this.stroke = null; }
+
+  // ---------------- Anzeige ----------------
+
+  private updateReticle(hit: WallHit | null): void {
+    this.reticle.visible = !!hit;
+    if (!hit) return;
+    this.reticle.position.set(hit.point[0] + hit.normal[0] * 0.006, hit.point[1] + hit.normal[1] * 0.006, hit.point[2] + hit.normal[2] * 0.006);
+    this.reticle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...hit.normal));
+    (this.reticle.material as THREE.MeshBasicMaterial).color.set(hit.placeable === false ? 0xffa726 : 0xffffff);
+  }
+
+  private report(app: App, hit: (WallHit & { t: number }) | null): void {
+    const now = performance.now();
+    if (now - this.lastReport < 300) return;
+    this.lastReport = now;
+    const L = app.log;
+    L.setStatus('Wände', this.mr ? `MR, ${this.mr.planes.length} Ebenen` : 'virtueller Raum');
+    const state = this.poster ? (this.drag ? 'Ecke ziehen' : this.poster.locked ? 'aufgehängt, bemalt' : 'aufgehängt') : this.tool.state === 'placingB' ? 'Punkt B setzen' : 'Punkt A setzen';
+    L.setStatus('Zustand', state);
+    L.setStatus('Seitenverh.', ASPECTS[this.aspectIdx].name);
+    L.setStatus('Fläche', hit ? `${hit.label ?? '?'}${hit.placeable === false ? ' (nicht platzierbar)' : ''}, ${(hit.t * 100).toFixed(0)} cm` : '-');
+    const r = this.poster?.rect ?? (this.tool.state === 'placingB' ? this.tool.preview.rect : null);
+    L.setStatus('Größe', r ? `${r.width.toFixed(2)} x ${r.height.toFixed(2)} m` : '-');
+    const reason = this.tool.state === 'placingB' ? REASON[this.tool.preview.reason] : '';
+    L.setStatus('Hinweis', reason || this.message || '-');
+  }
+}

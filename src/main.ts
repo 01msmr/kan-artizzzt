@@ -2,6 +2,8 @@ import { App, type Spike } from './common/app';
 import * as painter from './common/painter';
 
 const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<Spike> }> = {
+  m1: { title: 'M1 · Poster-Platzierung', desc: 'Zwei-Punkt-Platzierung an virtueller oder echter Wand, Klebestreifen, Eck-Griffe, Sprühen.',
+        load: async () => new (await import('./spikes/m1-placement')).M1Placement() },
   s1: { title: 'S1 · Wand-Erkennung', desc: 'Plane Detection / hit-test auf der Quest 3: Stabilität der Wandebene.',
         load: async () => new (await import('./spikes/s1-planes')).S1Planes() },
   s2: { title: 'S2 · Segment-Rendering', desc: 'Kapsel-Segmente per Shader: Performance und Strichqualität.',
