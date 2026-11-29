@@ -1,0 +1,1 @@
+const r=[{name:"Skinny",coneDeg:3,flow:20,soft:.25,grain:.35},{name:"Standard",coneDeg:8,flow:14,soft:.6,grain:.6},{name:"Fat",coneDeg:18,flow:9,soft:.8,grain:.8}];function i(a,n,t,e){const o=Math.min(Math.max(a,.02),1),f=Math.tan(n.coneDeg*Math.PI/360)*o,c=1/(1+Math.pow(o/.25,2)),s=Math.min(1,n.flow*t*e*c*2);return{radiusM:f,flow:s}}export{r as C,i as c};
