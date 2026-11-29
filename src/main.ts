@@ -1,0 +1,26 @@
+import { App, type Spike } from './common/app';
+
+const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<Spike> }> = {
+  s1: { title: 'S1 · Wand-Erkennung', desc: 'Plane Detection / hit-test auf der Quest 3: Stabilität der Wandebene.',
+        load: async () => new (await import('./spikes/s1-planes')).S1Planes() },
+  s2: { title: 'S2 · Segment-Rendering', desc: 'Kapsel-Segmente per Shader: Performance und Strichqualität.',
+        load: async () => new (await import('./spikes/s2-paint')).S2Paint() },
+  s3: { title: 'S3 · Präzision', desc: 'Controller-Jitter, One-Euro-Filter, Nachfahren von Kanten.',
+        load: async () => new (await import('./spikes/s3-precision')).S3Precision() },
+  s4: { title: 'S4 · Anchors', desc: 'Anchors + Persistenz über Sessions.',
+        load: async () => new (await import('./spikes/s4-anchors')).S4Anchors() },
+};
+
+addEventListener('hashchange', () => location.reload());
+const id = location.hash.slice(1);
+const ui = document.getElementById('ui')!;
+
+if (SPIKES[id]) {
+  SPIKES[id].load().then((spike) => new App(spike).start());
+} else {
+  ui.innerHTML = `<div id="menu"><h2>Kan Artizzzt · M0 Spikes</h2>
+    <p>WebXR-Machbarkeit auf der Quest (siehe docs/SPIKES.md).</p>
+    <ul>${Object.entries(SPIKES).map(([k, s]) => `<li><a href="#${k}"><b>${s.title}</b></a><br>${s.desc}</li>`).join('')}</ul>
+    <p style="opacity:.7">WebXR: ${navigator.xr ? 'verfügbar' : 'NICHT verfügbar (kein Secure Context?)'}</p></div>`;
+  ui.style.maxWidth = 'none';
+}
