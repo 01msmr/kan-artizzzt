@@ -1,18 +1,30 @@
-# Deployment: https://artizzzt.msmr.co
+# Deployment: https://artizzzt.msmr.co (netcup)
 
-Die Domain läuft auf einem eigenen Server. Ein GitHub-Webhook löst dort bei jedem Push einen `git pull` aus.
-HTTPS ist für WebXR Pflicht. Auf der Quest einfach die URL öffnen; die Spikes sind unter `#s1` … `#s4` erreichbar.
+Der Webspace bei netcup führt kein Node aus. Deshalb baut GitHub die App, und der Webspace zieht nur fertige Dateien.
 
-## Offen (Server-Seite)
-Der Browser braucht den **gebauten** Output (`dist/`), nicht den TypeScript-Quellcode. Damit hängt es davon ab, was der Webhook nach dem Pull tut:
+```
+Push auf main ──► GitHub Action "Build deploy branch" ──► Branch `deploy` (nur dist/, 1 Commit)
+                                                              │  git pull (Webhook)
+                                                              ▼
+                                                   netcup-Webspace = Branch `deploy`
+```
 
-- **Variante A (empfohlen): Server baut selbst.** Nach dem Pull `npm ci && npm run build`, Webroot = `dist/`.
-- **Variante B: Build im Repo.** Eine GitHub Action baut bei Push auf `main` und schreibt `dist/` in einen Branch `deploy`.
-  Der Server pullt nur diesen Branch und liefert ihn direkt aus (kein Node auf dem Server nötig).
+- `.github/workflows/deploy.yml`: baut bei jedem Push auf `main` (Typecheck, Unit-Tests, Build) und schreibt `dist/` als einzigen Commit
+  in den Branch `deploy` (Force-Push, die History wächst nicht).
+- `public/.htaccess` (landet in `dist/`): HTTPS-Weiterleitung, HTML ohne Cache, gehashte Assets lange gecacht.
+- `.github/workflows/ci.yml`: Typecheck, Unit-Tests, Build und E2E (simulierte Quest 3) bei jedem Push/PR.
 
-Entscheidung steht aus (siehe docs/DECISIONS.md, offene Fragen).
+## Einrichtung auf deiner Seite (Hosting noch nicht aktiv)
 
-## Hinweise
-- Der Build nutzt relative Pfade (`base: './'`), funktioniert also unter jedem Pfad.
-- `CI`-Workflow läuft bei jedem Push/PR: Typecheck, Unit-Tests, Build, E2E (simulierte Quest 3).
-- Lokal testen: `npm run dev` (siehe `docs/SPIKES.md`).
+1. **netcup:** Domain `artizzzt.msmr.co` als Subdomain auf den Webspace legen (DNS-Eintrag bzw. Domain im Kundenkontrollpanel zuordnen) und **SSL/Let's Encrypt aktivieren** (WebXR läuft nur mit HTTPS).
+2. **Webspace:** Das Document-Root der Subdomain aus dem Branch **`deploy`** klonen/ziehen, z. B. per SSH: `git clone -b deploy --single-branch https://github.com/01msmr/kan-artizzzt.git <docroot>`. Ist das Repo privat, einen Deploy-Key oder Token verwenden.
+3. **Webhook:** Bei jedem Push auf den Branch `deploy` im Document-Root `git pull origin deploy` ausführen (nicht `main`, denn dort liegt der Quellcode ohne Build).
+   Da `deploy` per Force-Push überschrieben wird, im Skript `git fetch origin deploy && git reset --hard origin/deploy` nehmen statt `git pull`.
+4. Prüfen: `https://artizzzt.msmr.co/#s2` auf der Quest öffnen.
+
+## Wichtig
+- Der Branch `deploy` entsteht erst, wenn der Workflow auf `main` gelaufen ist. Dazu müssen `m0-spikes` und `m0-tooling` nach `main` gemergt sein.
+- Der Workflow kann den Branch `deploy` selbst anlegen. Du musst ihn nicht vorher erzeugen.
+
+## Lokal
+`npm run dev` (siehe `docs/SPIKES.md`). Build lokal: `npm run build` → `dist/`.
