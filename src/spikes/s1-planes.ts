@@ -16,12 +16,15 @@ export class S1Planes implements Spike {
   help = [
     'Nur AR. Voraussetzung: Raum-Setup (Space Setup) auf der Quest durchgeführt, Berechtigung für Raumdaten erlaubt',
     'Trigger: Ebene unter dem Strahl wählen und Drift messen · B: Auswahl aufheben',
-    'Cyan = Wand, Grün = Boden, Gelb = Decke; weißer Punkt = eigener Schnitt, roter = hit-test',
+    'Cyan = Wand, Grün = Boden, Gelb = Decke; weiß = eigener Schnitt, rot = hit-test (Ebenen), orange = hit-test (Meshes)',
   ];
   private vis = new Map<any, PlaneVis>();
   private markerOwn = new THREE.Mesh(new THREE.SphereGeometry(0.01), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   private markerHit = new THREE.Mesh(new THREE.SphereGeometry(0.01), new THREE.MeshBasicMaterial({ color: 0xff1744 }));
-  private hitSource: any = null;
+  private hitSource: any = null;      // hit-test nur gegen Ebenen (vergleichbar mit dem eigenen Schnitt)
+  private meshSource: any = null;     // hit-test gegen Meshes (kann Möbel/Objekte vor der Wand treffen)
+  private markerMesh = new THREE.Mesh(new THREE.SphereGeometry(0.01), new THREE.MeshBasicMaterial({ color: 0xff9100 }));
+  private meshDelta = NaN;
   private hitTried = false;
   private selected: any = null;
   private selP0 = new THREE.Vector3();
@@ -35,7 +38,8 @@ export class S1Planes implements Spike {
   private hitDelta = NaN;
 
   init(app: App): void {
-    app.scene.add(this.markerOwn, this.markerHit);
+    app.scene.add(this.markerOwn, this.markerHit, this.markerMesh);
+    this.markerMesh.visible = false;
     this.markerOwn.visible = false;
     this.markerHit.visible = false;
   }
@@ -46,7 +50,7 @@ export class S1Planes implements Spike {
     this.hitTried = false;
   }
 
-  onSessionEnd(): void { this.hitSource = null; }
+  onSessionEnd(): void { this.hitSource = null; this.meshSource = null; }
 
   private build(p: any, matrix: THREE.Matrix4): PlaneVis {
     const group = new THREE.Group();
@@ -72,6 +76,17 @@ export class S1Planes implements Spike {
     return { group, changed: p.lastChangedTime, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...zs) - Math.min(...zs), polygon: poly };
   }
 
+  /** Liest das erste Ergebnis einer hit-test-Quelle, setzt den Marker und gibt den Abstand zum eigenen Schnitt in mm zurück. */
+  private readHit(f: any, refSpace: XRReferenceSpace, source: any, marker: THREE.Mesh, own?: THREE.Vector3): number {
+    marker.visible = false;
+    if (!source) return NaN;
+    const pose = f.getHitTestResults(source)?.[0]?.getPose(refSpace);
+    if (!pose) return NaN;
+    marker.visible = true;
+    marker.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z);
+    return own ? marker.position.distanceTo(own) * 1000 : NaN;
+  }
+
   private pointInPoly(pt: THREE.Vector2, poly: THREE.Vector2[]): boolean {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -92,9 +107,12 @@ export class S1Planes implements Spike {
     if (!this.hitTried && app.session.inputSources.length) {
       const src = [...app.session.inputSources].find((s) => s.handedness === 'right') ?? app.session.inputSources[0];
       this.hitTried = true;
-      (app.session as any).requestHitTestSource?.({ space: src.targetRaySpace, entityTypes: ['plane', 'mesh'] })
-        ?.then((s: any) => { this.hitSource = s; app.log.log('hit-test-Quelle aktiv (plane+mesh)'); })
-        .catch((e: unknown) => app.log.log('hit-test fehlgeschlagen:', String(e)));
+      const req = (types: string[], set: (s: any) => void) =>
+        (app.session as any).requestHitTestSource?.({ space: src.targetRaySpace, entityTypes: types })
+          ?.then((s: any) => { set(s); app.log.log(`hit-test-Quelle aktiv (${types.join('+')})`); })
+          .catch((e: unknown) => app.log.log(`hit-test ${types.join('+')} fehlgeschlagen:`, String(e)));
+      req(['plane'], (s) => { this.hitSource = s; });
+      req(['mesh'], (s) => { this.meshSource = s; });
     }
 
     // Ebenen synchronisieren
@@ -138,17 +156,9 @@ export class S1Planes implements Spike {
     this.markerOwn.visible = !!own;
     if (own) this.markerOwn.position.copy(own.point);
 
-    // hit-test-Ergebnis
-    this.markerHit.visible = false;
-    if (this.hitSource) {
-      const res = f.getHitTestResults(this.hitSource);
-      const pose = res?.[0]?.getPose(refSpace);
-      if (pose) {
-        this.markerHit.visible = true;
-        this.markerHit.position.set(pose.transform.position.x, pose.transform.position.y, pose.transform.position.z);
-        this.hitDelta = own ? this.markerHit.position.distanceTo(own.point) * 1000 : NaN;
-      }
-    }
+    // hit-test-Ergebnisse
+    this.hitDelta = this.readHit(f, refSpace, this.hitSource, this.markerHit, own?.point);
+    this.meshDelta = this.readHit(f, refSpace, this.meshSource, this.markerMesh, own?.point);
 
     // Auswahl + Driftmessung
     if (h.pressed('trigger') && own) {
@@ -178,6 +188,7 @@ export class S1Planes implements Spike {
       app.log.setStatus('Ebenen', `${this.vis.size} (${Object.entries(labels).map(([k, n]) => `${k}:${n}`).join(' ') || '-'}) · Meshes ${f.detectedMeshes?.size ?? 'n/a'}`);
       app.log.setStatus('Strahl', own ? `${(own.t * 100).toFixed(0)} cm` : '-');
       app.log.setStatus('hit-test Δ', Number.isFinite(this.hitDelta) ? `${this.hitDelta.toFixed(1)} mm zum eigenen Schnitt` : '-');
+      app.log.setStatus('mesh Δ', Number.isFinite(this.meshDelta) ? `${this.meshDelta.toFixed(0)} mm (Objekte vor der Wand?)` : '-');
       if (this.selected) {
         const dur = ((performance.now() - this.selStart) / 1000).toFixed(0);
         app.log.setStatus('Drift', `Offset max ${this.offsetMax.toFixed(1)} mm, Normale max ${this.normalMax.toFixed(2)}° in ${dur}s, Updates ${this.selChanges}`);

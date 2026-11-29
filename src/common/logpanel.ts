@@ -29,7 +29,7 @@ export class LogPanel {
   log(...parts: unknown[]): void {
     const s = parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ');
     console.log('[kan]', s);
-    for (let i = 0; i < s.length; i += 58) this.lines.push(s.slice(i, i + 58));
+    this.lines.push(s);
     if (this.lines.length > 400) this.lines.splice(0, this.lines.length - 400);
     this.dirty = true;
   }
@@ -61,7 +61,9 @@ export class LogPanel {
     y += 6;
     c.fillStyle = '#cfd8dc';
     const rows = Math.max(0, Math.floor((1010 - y) / 28));
-    for (const l of this.lines.slice(-rows)) { c.fillText(l, 16, y); y += 28; }
+    const wrapped: string[] = [];
+    for (const l of this.lines.slice(-60)) for (let i = 0; i < Math.max(1, l.length); i += 58) wrapped.push(l.slice(i, i + 58));
+    for (const l of wrapped.slice(-rows)) { c.fillText(l, 16, y); y += 28; }
     this.tex.needsUpdate = true;
 
     if (this.dom) {

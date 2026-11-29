@@ -16,7 +16,11 @@ const id = location.hash.slice(1);
 const ui = document.getElementById('ui')!;
 
 if (SPIKES[id]) {
-  SPIKES[id].load().then((spike) => new App(spike).start());
+  SPIKES[id].load().then((spike) => {
+    const app = new App(spike);
+    (window as any).__kan = { app, spike }; // Test-Hook (tests/e2e)
+    return app.start();
+  });
 } else {
   ui.innerHTML = `<div id="menu"><h2>Kan Artizzzt · M0 Spikes</h2>
     <p>WebXR-Machbarkeit auf der Quest (siehe docs/SPIKES.md).</p>
