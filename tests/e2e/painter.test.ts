@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openDesktop, startEnv, stopEnv, type Env } from './helpers';
+import type { Page } from 'playwright-core';
+
+/**
+ * Pixeltests des SegmentPainters (Software-GL in Headless-Chromium): Verbindungen, Kappen, Verweilen.
+ * Farbe weiß, Deckkraft 0.4, harter Rand: der Alphakanal enthält direkt die Deckkraft (0.4 * 255 = 102).
+ */
+const FLOW = 0.4;
+const A = Math.round(FLOW * 255); // 102
+
+interface Pt { x: number; y: number; r: number }
+interface StrokeSpec { pts: Pt[]; end?: boolean }
+
+let env: Env;
+let page: Page;
+beforeAll(async () => {
+  env = await startEnv();
+  page = (await openDesktop(env, 's2')).page;
+});
+afterAll(async () => { await stopEnv(env); });
+
+/** Zeichnet die Striche in einen frischen 512x512-Painter und liefert den Alphawert (0..255) an den Prüfpunkten. */
+async function alphaAt(strokes: StrokeSpec[], probes: [number, number][]): Promise<number[]> {
+  return page.evaluate(async ({ strokes, probes, flow }) => {
+    const app = (window as any).__kan.app;
+    const mod = (window as any).__kan.painter;
+    const painter = new mod.SegmentPainter(app.renderer, 512, 512);
+    painter.setBrush(0, 0); // harter Rand, kein Korn
+    const color = { r: 1, g: 1, b: 1 };
+    for (const sp of strokes) {
+      const st = new mod.Stroke(painter, color);
+      for (const p of sp.pts) st.extend(p.x, p.y, p.r, flow);
+      if (sp.end) st.end();
+    }
+    painter.flush();
+    const buf = new Uint8Array(512 * 512 * 4);
+    app.renderer.readRenderTargetPixels(painter.rt, 0, 0, 512, 512, buf);
+    return probes.map(([x, y]) => buf[(Math.round(y) * 512 + Math.round(x)) * 4 + 3]);
+  }, { strokes, probes, flow: FLOW });
+}
+
+const near = (v: number, e: number, tol = 3) => expect(Math.abs(v - e), `Alpha ${v}, erwartet ${e}`).toBeLessThanOrEqual(tol);
+const line = (x0: number, y0: number, x1: number, y1: number, n: number, r: number): Pt[] =>
+  Array.from({ length: n + 1 }, (_, i) => ({ x: x0 + ((x1 - x0) * i) / n, y: y0 + ((y1 - y0) * i) / n, r }));
+
+describe('SegmentPainter: Striche', () => {
+  it('gerade Linie: überall gleiche Deckkraft, auch an den Segmentgrenzen', async () => {
+    const pts = line(60, 256, 440, 256, 52, 10); // Schritt 7,3 px
+    const probes: [number, number][] = [];
+    for (let x = 100; x <= 400; x += 7.3 / 2) for (const dy of [0, -8, 8]) probes.push([x, 256 + dy]);
+    const a = await alphaAt([{ pts }], probes);
+    for (const v of a) near(v, A);
+  });
+
+  it('enge Kurve (Radius 50, Segmente 25 px): keine Doppeldeckkraft innen, keine Lücken außen', async () => {
+    const pts: Pt[] = Array.from({ length: 10 }, (_, i) => {
+      const th = i * 0.5;
+      return { x: 256 + 50 * Math.cos(th), y: 256 + 50 * Math.sin(th), r: 14 };
+    });
+    const probes: [number, number][] = [];
+    for (let i = 1; i < 9; i++) {
+      const th = i * 0.5; // genau an den Gelenken, dort passieren die Fehler
+      for (const rad of [50, 42, 58]) probes.push([256 + rad * Math.cos(th), 256 + rad * Math.sin(th)]);
+    }
+    const a = await alphaAt([{ pts }], probes);
+    for (const v of a) near(v, A, 4);
+  });
+
+  it('90°-Ecke: runde Verbindung außen, innen nicht doppelt', async () => {
+    const pts = [...line(100, 100, 250, 100, 5, 12), ...line(250, 100, 250, 250, 5, 12).slice(1)];
+    const [outerA, outerB, inner, innerB, onRect] = await alphaAt([{ pts }], [
+      [257, 93],   // außen, im runden Eck (Abstand ≈ 9,9 < 12)
+      [259, 95],   // außen, weiter am Rand der Kappe (≈ 10,5 < 11, vor dem Antialiasing-Rand)
+      [244, 106],  // innen, in beiden Rechtecken
+      [240, 110],  // innen
+      [200, 100],  // mitten im ersten Segment
+    ]);
+    near(outerA, A); near(outerB, A); near(inner, A); near(innerB, A); near(onRect, A);
+  });
+
+  it('Anfang rund, Ende (mit end()) rund, Kappen nicht doppelt', async () => {
+    const pts = line(100, 100, 250, 100, 5, 12);
+    const [startIn, startOut, endIn, endOut, endHalf] = await alphaAt([{ pts, end: true }], [
+      [95, 100],   // hinter dem Start, innerhalb der Kappe
+      [85, 100],   // außerhalb
+      [256, 100],  // hinter dem Ende, innerhalb der Kappe
+      [266, 100],  // außerhalb
+      [244, 100],  // Endkappe überlappt hier das letzte Rechteck: nicht doppelt
+    ]);
+    near(startIn, A); near(startOut, 0, 2); near(endIn, A); near(endOut, 0, 2); near(endHalf, A);
+  });
+
+  it('langsame Bewegung (Segmente 2 px, kürzer als der Radius 10): weiterhin gleichmäßig, auch Kurve und Endkappe', async () => {
+    const straight = line(60, 100, 300, 100, 120, 10); // Schritt 2 px
+    const curve: Pt[] = Array.from({ length: 60 }, (_, i) => {
+      const th = i * 0.04; // Bogen mit Radius 80, Segmente ca. 3,2 px
+      return { x: 256 + 80 * Math.cos(th), y: 300 + 80 * Math.sin(th), r: 10 };
+    });
+    const probes: [number, number][] = [];
+    for (let x = 80; x <= 280; x += 5) for (const dy of [0, -7, 7]) probes.push([x, 100 + dy]);
+    for (let i = 5; i < 55; i += 3) { const th = i * 0.04; for (const rad of [80, 73, 87]) probes.push([256 + rad * Math.cos(th), 300 + rad * Math.sin(th)]); }
+    const a = await alphaAt([{ pts: straight, end: true }, { pts: curve, end: true }], probes);
+    for (const v of a) near(v, A, 4);
+    const [capIn, capHalf] = await alphaAt([{ pts: straight, end: true }], [[306, 100], [296, 100]]);
+    near(capIn, A); near(capHalf, A);
+  });
+
+  it('ohne end() bleibt das Ende stumpf (der Strich wächst im nächsten Frame weiter)', async () => {
+    const [beyond] = await alphaAt([{ pts: line(100, 100, 250, 100, 5, 12) }], [[256, 100]]);
+    near(beyond, 0, 2);
+  });
+
+  it('Verweilen: Farbe sammelt sich (1 - (1-f)^n)', async () => {
+    const p: Pt = { x: 256, y: 256, r: 10 };
+    // 1x Start (malt nichts) + 4x Verweilen + end() = 5 Scheiben
+    const [a] = await alphaAt([{ pts: [p, p, p, p, p], end: true }], [[256, 256]]);
+    near(a, Math.round((1 - Math.pow(1 - FLOW, 5)) * 255), 4);
+  });
+
+  it('Antippen ohne Bewegung: genau ein Punkt', async () => {
+    const p: Pt = { x: 256, y: 256, r: 10 };
+    const [center, edgeIn, edgeOut] = await alphaAt([{ pts: [p], end: true }], [[256, 256], [262, 256], [268, 256]]);
+    near(center, A); near(edgeIn, A); near(edgeOut, 0, 2);
+  });
+});

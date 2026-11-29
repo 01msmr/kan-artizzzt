@@ -14,11 +14,13 @@
 | D10 | 2026-11-29 | Hosting bei netcup (Plesk) unter `artizzzt.msmr.co`. **GitHub baut**, eine Action hängt `dist/` als Commit an den Branch `deploy`, Plesk zieht `deploy` nach `httpdocs` (siehe `docs/DEPLOY.md`) | Die Git-Bereitstellungsaktion erreicht kein Node (`/opt/plesk/node` nicht sichtbar). Der Build in der Plesk-Node.js-Oberfläche funktioniert, ist aber nicht automatisierbar. Keine Force-Pushes, damit Plesks Pull nicht an umgeschriebener Historie scheitert |
 | D11 | 2026-11-29 | One-Euro-Presets mit β = 20–50 statt 5 (Geschwindigkeit in m/s) | Simulation zeigt bei β=5 schon 8–14 mm Nachlauf bei 0,1 m/s. Mit echten Quest-Daten nachtunen |
 | D12 | 2026-11-29 | Kernlogik (Poster-Mathe, Platzierung, Dosen, Regal) engineunabhängig in `src/core` mit Unit-Tests | Portierbarkeit nach Unity bleibt offen |
+| D13 | 2026-11-29 | Strokes: runde Verbindungen ohne Doppelmalen (`Stroke`, Auslassen der Vorgänger-Fläche, Kappe nur jenseits der Endebene), Pixelposition per `gl_FragCoord` | iPad-Test zeigte Nähte und Keile in Kurven. Pixeltests belegen jetzt gleichmäßige Deckkraft auch bei Segmenten kürzer als der Radius |
 
 ## Erkenntnisse aus den automatischen Tests (Emulator, noch nicht Quest)
 - Plane-Detection liefert **semantische Labels** (`wall`, `window`, `wall art`, `ceiling`, `table`, …). Für die Poster-Platzierung sollten
   nur `wall` (bzw. unlabeled vertikale) Ebenen gültig sein; Fenster und Bilder mit Warnung oder gar nicht. In M1 berücksichtigen.
 - hit-test gegen Meshes trifft Objekte vor der Wand (z. B. 20 cm); für die Platzierung deshalb den Strahl gegen die gewählte Wandebene schneiden, nicht gegen den hit-test.
+- Interpolierte Pixelpositionen (`varying`) sind auf der GPU nur ~0,004 px genau: Zwei Segmente entscheiden an ihrer gemeinsamen Grenze dann unterschiedlich (Lücken/Doppelpixel). `gl_FragCoord` ist exakt.
 - Offscreen-Malen in eine RenderTarget-Textur während einer `XRSession` funktioniert (xr.enabled kurz abschalten).
 
 ## Offene Fragen

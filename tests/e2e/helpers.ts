@@ -82,3 +82,17 @@ export function aimController(page: Page, hand: 'left' | 'right', from: [number,
 
 export const trigger = (page: Page, hand: 'left' | 'right', v: number) =>
   page.evaluate(([h, val]) => (window as any).__iwer.device.controllers[h as string].updateButtonValue('trigger', val), [hand, v] as const);
+
+/** Öffnet einen Spike im Desktop-Modus (ohne XR-Emulation), z. B. für Pixeltests des Painters. */
+export async function openDesktop(env: Env, spike: string): Promise<Opened> {
+  const page = await env.browser.newPage({ viewport: { width: 900, height: 600 } });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => {
+    const t = m.text();
+    if (m.type() === 'error' && !/GPU stall|ReadPixels/.test(t)) errors.push('console.error: ' + t.slice(0, 300));
+  });
+  await page.goto(`${env.url}/#${spike}`);
+  await page.waitForFunction(() => !!(window as any).__kan, null, { timeout: 30000 });
+  return { page, errors };
+}

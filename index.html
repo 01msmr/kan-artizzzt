@@ -7,7 +7,8 @@
   <style>
     html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
     canvas { display: block; }
-    #ui { position: fixed; left: 12px; top: 12px; max-width: 520px; z-index: 5; }
+    #ui { position: fixed; left: 12px; top: 12px; max-width: 520px; z-index: 5; pointer-events: none; }
+    #ui a, #ui button { pointer-events: auto; }
     #ui a { color: #7cf; }
     #ui button { font: inherit; padding: 8px 14px; margin: 0 6px 6px 0; border-radius: 6px; border: 0; background: #2a7; color: #fff; cursor: pointer; }
     #ui button:disabled { background: #555; cursor: default; }
