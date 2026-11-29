@@ -137,6 +137,12 @@ export class SegmentPainter {
     this.clear();
   }
 
+  dispose(): void {
+    this.rt.dispose();
+    this.geo.dispose();
+    this.material.dispose();
+  }
+
   get hasGpuTimer(): boolean { return !!this.timer; }
   get pending(): number { return this.count; }
 

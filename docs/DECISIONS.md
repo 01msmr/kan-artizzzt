@@ -15,6 +15,7 @@
 | D11 | 2026-11-29 | One-Euro-Presets mit β = 20–50 statt 5 (Geschwindigkeit in m/s) | Simulation zeigt bei β=5 schon 8–14 mm Nachlauf bei 0,1 m/s. Mit echten Quest-Daten nachtunen |
 | D12 | 2026-11-29 | Kernlogik (Poster-Mathe, Platzierung, Dosen, Regal) engineunabhängig in `src/core` mit Unit-Tests | Portierbarkeit nach Unity bleibt offen |
 | D13 | 2026-11-29 | Strokes: runde Verbindungen ohne Doppelmalen (`Stroke`, Auslassen der Vorgänger-Fläche, Kappe nur jenseits der Endebene), Pixelposition per `gl_FragCoord` | iPad-Test zeigte Nähte und Keile in Kurven. Pixeltests belegen jetzt gleichmäßige Deckkraft auch bei Segmenten kürzer als der Radius |
+| D14 | 2026-11-29 | Wände über `WallProvider` (`src/walls`): erkannte Ebenen (MR) und virtueller Raum teilen sich einen Strahl-Ebenen-Code. Nur das Label `wall` ist platzierbar; `window`, `wall art` u. a. werden abgelehnt | Erkenntnis aus S1: die Quest liefert semantische Labels. Ein Poster auf ein Fenster oder Bild ist nie gewollt |
 
 ## Erkenntnisse aus den automatischen Tests (Emulator, noch nicht Quest)
 - Plane-Detection liefert **semantische Labels** (`wall`, `window`, `wall art`, `ceiling`, `table`, …). Für die Poster-Platzierung sollten

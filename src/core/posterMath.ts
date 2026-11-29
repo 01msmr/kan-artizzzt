@@ -7,6 +7,10 @@ export interface WallHit {
   /** Wandnormale, zeigt von der Wand zum Nutzer. */
   normal: Vec3;
   wallId: string;
+  /** Semantisches Label der Fläche (z. B. "wall", "window"), falls bekannt. */
+  label?: string;
+  /** false: Fläche ist keine Poster-Wand (Fenster, Bild, Tür …). Standard: true. */
+  placeable?: boolean;
 }
 
 export interface PosterRect {

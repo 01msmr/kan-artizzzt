@@ -3,7 +3,7 @@ import { isWallLike, rectFromPoints, type PosterRect, type RectOptions, type Rec
 
 export type PlacementState = 'idle' | 'placingB' | 'done' | 'cancelled';
 export type PlacementEvent = 'pinA' | 'confirmed' | 'rejected' | 'none';
-export type PreviewReason = RectReason | 'otherWall' | 'noWall';
+export type PreviewReason = RectReason | 'otherWall' | 'noWall' | 'notPlaceable';
 
 export interface Preview {
   rect: PosterRect | null;
@@ -44,7 +44,7 @@ export class PosterPlacementTool {
   trigger(): PlacementEvent {
     if (this.state === 'idle') {
       const h = this.lastHit;
-      if (!h || !isWallLike(h.normal, this.opts.maxWallTiltDeg)) return 'rejected';
+      if (!h || h.placeable === false || !isWallLike(h.normal, this.opts.maxWallTiltDeg)) return 'rejected';
       this.a = h;
       this.state = 'placingB';
       this.refresh();
@@ -77,6 +77,7 @@ export class PosterPlacementTool {
     }
     const b = this.lastHit;
     if (!b) { this.preview = { rect: null, valid: false, reason: 'noWall' }; return; }
+    if (b.placeable === false) { this.preview = { rect: null, valid: false, reason: 'notPlaceable' }; return; }
     if (!sameWall(this.a, b)) { this.preview = { rect: null, valid: false, reason: 'otherWall' }; return; }
     const r = rectFromPoints(this.a.point, b.point, this.a.normal, this.opts);
     this.preview = r ? { rect: r.rect, valid: r.valid, reason: r.reason } : { rect: null, valid: false, reason: 'noWall' };
