@@ -11,7 +11,7 @@
 | D7 | 2026-11-29 | Ersatzdosen rücken im Regal nach (Standard), Knappheits-Modus optional | Vorschlag, noch zu bestätigen |
 | D8 | 2026-11-29 | Dual-Wield (je eine Dose pro Hand) | Schneller Farbwechsel ohne Regalweg |
 | D9 | 2026-11-29 | Caps primär physisch tauschen, Thumbstick-Schnellwechsel optional | Immersion, später ggf. Komfort |
-| D10 | 2026-11-29 | Hosting bei netcup unter `artizzzt.msmr.co`. GitHub Action baut `dist/` in den Branch `deploy`, der Webspace zieht per git (siehe `docs/DEPLOY.md`) | Kein Node auf dem Webspace nötig; HTTPS-Link statt LAN/adb |
+| D10 | 2026-11-29 | Hosting bei netcup (Plesk) unter `artizzzt.msmr.co`. Webhook zieht `main`, `scripts/deploy.sh` baut auf dem Server und kopiert `dist/` in den Webroot (siehe `docs/DEPLOY.md`) | Node ist auf dem Webspace verfügbar, kein Build-Branch nötig. Ein Build-Fehler lässt die laufende Seite unverändert |
 | D11 | 2026-11-29 | One-Euro-Presets mit β = 20–50 statt 5 (Geschwindigkeit in m/s) | Simulation zeigt bei β=5 schon 8–14 mm Nachlauf bei 0,1 m/s. Mit echten Quest-Daten nachtunen |
 | D12 | 2026-11-29 | Kernlogik (Poster-Mathe, Platzierung, Dosen, Regal) engineunabhängig in `src/core` mit Unit-Tests | Portierbarkeit nach Unity bleibt offen |
 
@@ -22,7 +22,7 @@
 - Offscreen-Malen in eine RenderTarget-Textur während einer `XRSession` funktioniert (xr.enabled kurz abschalten).
 
 ## Offene Fragen
-0. Hosting ist noch nicht aktiv (netcup-Subdomain, SSL, Webhook auf Branch `deploy`): siehe docs/DEPLOY.md, Abschnitt Einrichtung.
+0. Hosting ist noch nicht aktiv: Node-LTS in Plesk wählen, Repo neben `httpdocs` klonen, Webhook-Aktion, SSL (siehe docs/DEPLOY.md).
 1. WebXR-Funktionsumfang auf Quest 3 (Plane Detection, Anchor-Persistenz): per Spike prüfen (M0).
 2. Distribution: nur Link/PWA oder Store? Falls Store → APK/PWA-Wrapper prüfen.
 3. Look: realistisch oder leicht stilisiert? (Default: leicht stilisiert)

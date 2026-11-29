@@ -1,30 +1,49 @@
-# Deployment: https://artizzzt.msmr.co (netcup)
+# Deployment: https://artizzzt.msmr.co (netcup, Plesk)
 
-Der Webspace bei netcup führt kein Node aus. Deshalb baut GitHub die App, und der Webspace zieht nur fertige Dateien.
+Der Webhook zieht `main`. Danach baut der Server die App selbst und kopiert `dist/` in den Webroot.
 
 ```
-Push auf main ──► GitHub Action "Build deploy branch" ──► Branch `deploy` (nur dist/, 1 Commit)
-                                                              │  git pull (Webhook)
-                                                              ▼
-                                                   netcup-Webspace = Branch `deploy`
+Push auf main ──► Webhook: git pull ──► bash scripts/deploy.sh ──► npm ci, npm run build ──► dist/ → httpdocs/
 ```
 
-- `.github/workflows/deploy.yml`: baut bei jedem Push auf `main` (Typecheck, Unit-Tests, Build) und schreibt `dist/` als einzigen Commit
-  in den Branch `deploy` (Force-Push, die History wächst nicht).
-- `public/.htaccess` (landet in `dist/`): HTTPS-Weiterleitung, HTML ohne Cache, gehashte Assets lange gecacht.
-- `.github/workflows/ci.yml`: Typecheck, Unit-Tests, Build und E2E (simulierte Quest 3) bei jedem Push/PR.
+`scripts/deploy.sh` baut zuerst und kopiert erst bei Erfolg (Ziel `./httpdocs`, sonst `../httpdocs`). Schlägt der Build fehl, bleibt die alte Seite unverändert.
+`.well-known` (Let's Encrypt) und `cgi-bin` im Webroot bleiben erhalten, alles andere wird ersetzt.
+`public/.htaccess` (landet in `dist/`) leitet auf HTTPS um und setzt Cache-Header.
 
-## Einrichtung auf deiner Seite (Hosting noch nicht aktiv)
+## Einrichtung in Plesk
 
-1. **netcup:** Domain `artizzzt.msmr.co` als Subdomain auf den Webspace legen (DNS-Eintrag bzw. Domain im Kundenkontrollpanel zuordnen) und **SSL/Let's Encrypt aktivieren** (WebXR läuft nur mit HTTPS).
-2. **Webspace:** Das Document-Root der Subdomain aus dem Branch **`deploy`** klonen/ziehen, z. B. per SSH: `git clone -b deploy --single-branch https://github.com/01msmr/kan-artizzzt.git <docroot>`. Ist das Repo privat, einen Deploy-Key oder Token verwenden.
-3. **Webhook:** Bei jedem Push auf den Branch `deploy` im Document-Root `git pull origin deploy` ausführen (nicht `main`, denn dort liegt der Quellcode ohne Build).
-   Da `deploy` per Force-Push überschrieben wird, im Skript `git fetch origin deploy && git reset --hard origin/deploy` nehmen statt `git pull`.
-4. Prüfen: `https://artizzzt.msmr.co/#s2` auf der Quest öffnen.
+1. **Node-Version:** Unter *Node.js* für `artizzzt.msmr.co` eine **LTS-Version (22 oder neuer)** wählen, nicht die angezeigte `27.0.0-alpha`
+   (Alpha-Builds sind für `npm ci`/Vite ein unnötiges Risiko). Die Node.js-*Anwendung* muss **nicht** aktiviert werden. Wir brauchen nur das `node`-Binary für den Build, die Seite ist statisch.
+   Pfad des Binarys per SSH prüfen, z. B. `ls /opt/plesk/node/`; daraus ergibt sich `NODE_BIN_DIR=/opt/plesk/node/22/bin`.
+2. **Repo-Ordner:** Das Repo liegt direkt im Domain-Ordner `/artizzzt.msmr.co/` (Plesk-Anwendungsstamm), `httpdocs` ist ein Unterordner davon:
+   ```
+   /artizzzt.msmr.co/
+   ├── httpdocs/     ← Dokumentenstamm (unverändert), enthält nur den fertigen Build
+   ├── src/, docs/, scripts/, package.json …   ← Repo (Quellcode liegt außerhalb des Webroots)
+   └── logs/, …      ← Plesk-Ordner, bleiben unberührt
+   ```
+   Der Ordner ist nicht leer, deshalb kein `git clone`, sondern einmalig per SSH (voller Pfad des Domain-Ordners, z. B. unter `/var/www/vhosts/…`):
+   ```bash
+   cd /artizzzt.msmr.co
+   git init -b main
+   git remote add origin https://github.com/01msmr/kan-artizzzt.git   # privates Repo: Deploy-Key oder Token
+   git fetch origin main
+   git checkout -B main origin/main      # bricht ab, falls Dateien kollidieren, statt etwas zu überschreiben
+   ```
+   `httpdocs/` steht in `.gitignore`. Das Standardziel des Skripts ist `./httpdocs`.
+   Liegt das Repo woanders, Ziel als Argument oder per `DEPLOY_TARGET` angeben (ein Geschwisterordner von `httpdocs` funktioniert mit dem Standard `../httpdocs`).
+3. **Webhook-Aktion** nach dem Pull von `main`:
+   ```bash
+   cd /artizzzt.msmr.co && git pull --ff-only origin main && NODE_BIN_DIR=/opt/plesk/node/22/bin bash scripts/deploy.sh
+   ```
+   (Plesk-Git-Erweiterung: dasselbe unter *Zusätzliche Deploy-Aktionen*.)
+4. **HTTPS:** in Plesk unter *SSL/TLS-Zertifikate* Let's Encrypt für die Subdomain aktivieren. WebXR läuft nur mit HTTPS.
+5. Prüfen: `https://artizzzt.msmr.co/#s2` auf der Quest öffnen.
 
-## Wichtig
-- Der Branch `deploy` entsteht erst, wenn der Workflow auf `main` gelaufen ist. Dazu müssen `m0-spikes` und `m0-tooling` nach `main` gemergt sein.
-- Der Workflow kann den Branch `deploy` selbst anlegen. Du musst ihn nicht vorher erzeugen.
-
-## Lokal
-`npm run dev` (siehe `docs/SPIKES.md`). Build lokal: `npm run build` → `dist/`.
+## Hinweise
+- Der erste Lauf installiert alle Dev-Abhängigkeiten (`npm ci`, einige hundert MB, dauert ein bis zwei Minuten).
+  Hat der Webhook ein kurzes Zeitlimit, die Deploy-Aktion im Hintergrund starten (`nohup … &`) und die Ausgabe in eine Logdatei leiten.
+- Der Build braucht Node >= 18 (das Skript prüft das).
+- Das Skript verweigert unsichere Ziele (`/`, Home, das Repo selbst oder ein Ordner, der das Repo enthält).
+- CI (`ci.yml`) prüft Typecheck, Unit-Tests, Build und E2E auf GitHub, der Server testet nicht.
+- Lokal: `npm run dev` (siehe `docs/SPIKES.md`).
