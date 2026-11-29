@@ -83,6 +83,20 @@ Stimmt die Größe mit einem Maßband (Poster 1 m breit = 1 m)? Wie verhält sic
 **Automatisch getestet** (`tests/e2e/m1.test.ts`, `src/walls/planes.test.ts`, `src/core/*`): Lage/Größe exakt, abgelehnte Flächen, Eck-Griffe,
 Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des simulierten Wohnzimmers (Ecken in der Wandebene ±2 mm).
 
+## M4/M5 – Wandregal und Dosen (`#m4`)
+**Frage:** Fühlt sich Dosen-Greifen, -Wechseln und -Leersprühen am Wandregal richtig an?
+**Ablauf:** AR starten, Poster wie in M1 aufhängen, dann erscheint rechts daneben das Wandregal (12 Dosen, Eimer darunter).
+- **Grip halten** an einer Dose = nehmen und halten. Die Farbe ist die der Dose, es gibt keine andere Farbwahl.
+- **Grip loslassen:** am Regal einrasten (angebrochene Dose in ihren Slot), im Eimer entsorgen, sonst fällt die Dose und kommt nach 3 s zurück (leer: weg).
+- **Trigger** sprüht, der Füllstand sinkt (Fenster an der Dose und Anzeige im Panel). Die Dose **schütteln** (Controller schnell auf und ab), sonst spuckt sie und deckt schwächer.
+- **Beide Hände** können je eine Dose halten, Sprühen geht pro Hand.
+- **Linke Hand:** X = Verbrauch (realistisch 1x / Spaß 0,5x / **Test 25x**: Dose in ca. 30 s leer), Y = Knappheit (begrenzter Vorrat statt Nachschub).
+- **Rechts B:** Poster samt Regal entfernen, **A:** Poster leeren.
+**Prüfen (echte Quest):** Greift man auf Anhieb (Greifradius 10 cm)? Stimmt die Höhe des Regals (obere Reihe ca. 1,45 m)? Wird Schütteln zuverlässig erkannt und nicht
+beim normalen Bewegen ausgelöst? Ist die Ausrichtung der Dose in der Hand natürlich (Düse an der Strahlspitze)? Leert sich die Dose spürbar (400 ml, Standard-Kopf ca. 12 min)?
+**Automatisch getestet** (`tests/e2e/m4.test.ts`, `src/core/{cans,shelf,shaking}.test.ts`): Regalgeometrie, Greifen/Einrasten, Farbe und Verbrauch beim Sprühen,
+leere Dose malt nicht und geht in den Eimer, Fallen und Rückkehr, beide Hände, Schütteln im Frame-Loop, Knappheit.
+
 ## Ergebnisse (bitte nach jedem Lauf ausfüllen)
 
 | Spike | Datum | Gerät/Firmware/Browser | Ergebnis | Bestanden? |
@@ -92,6 +106,7 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
 | S3 | | | | |
 | S4 | | | | |
 | M1 | | | | |
+| M4/M5 | | | | |
 
 ## Bekannte Grenzen des Spike-Codes
 - Nur am Desktop getestet (Headless-Chromium, Software-GL). Alle XR-spezifischen Pfade (Controllerpose, Plane Detection, Anchors,

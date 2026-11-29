@@ -16,12 +16,14 @@
 | D12 | 2026-11-29 | Kernlogik (Poster-Mathe, Platzierung, Dosen, Regal) engineunabhängig in `src/core` mit Unit-Tests | Portierbarkeit nach Unity bleibt offen |
 | D13 | 2026-11-29 | Strokes: runde Verbindungen ohne Doppelmalen (`Stroke`, Auslassen der Vorgänger-Fläche, Kappe nur jenseits der Endebene), Pixelposition per `gl_FragCoord` | iPad-Test zeigte Nähte und Keile in Kurven. Pixeltests belegen jetzt gleichmäßige Deckkraft auch bei Segmenten kürzer als der Radius |
 | D14 | 2026-11-29 | Wände über `WallProvider` (`src/walls`): erkannte Ebenen (MR) und virtueller Raum teilen sich einen Strahl-Ebenen-Code. Nur das Label `wall` ist platzierbar; `window`, `wall art` u. a. werden abgelehnt | Erkenntnis aus S1: die Quest liefert semantische Labels. Ein Poster auf ein Fenster oder Bild ist nie gewollt |
+| D15 | 2026-11-29 | Dosen halten solange der Grip gedrückt ist (kein Umschalten), Farbwechsel nur über das Wandregal. Schütteln aus der Controllerposition (`ShakeDetector`, 8-Frame-Fenster, Schwelle 4 m/s²). Test-Verbrauchsmodus 25x für die Quest | Entscheidung D3/D6. Der Testmodus macht „Dose wird leer“ ohne 12 Minuten Sprühen prüfbar |
 
 ## Erkenntnisse aus den automatischen Tests (Emulator, noch nicht Quest)
 - Plane-Detection liefert **semantische Labels** (`wall`, `window`, `wall art`, `ceiling`, `table`, …). Für die Poster-Platzierung sollten
   nur `wall` (bzw. unlabeled vertikale) Ebenen gültig sein; Fenster und Bilder mit Warnung oder gar nicht. In M1 berücksichtigen.
 - hit-test gegen Meshes trifft Objekte vor der Wand (z. B. 20 cm); für die Platzierung deshalb den Strahl gegen die gewählte Wandebene schneiden, nicht gegen den hit-test.
 - Interpolierte Pixelpositionen (`varying`) sind auf der GPU nur ~0,004 px genau: Zwei Segmente entscheiden an ihrer gemeinsamen Grenze dann unterschiedlich (Lücken/Doppelpixel). `gl_FragCoord` ist exakt.
+- Software-GL rendert nur ~10 fps. Zeitbasierte Verfahren (Schütteln, Filter) sind dort nicht aussagekräftig. Sie haben Unit-Tests bei 72 Hz, und die E2E-Tests nutzen feste Frame-Zeit.
 - Offscreen-Malen in eine RenderTarget-Textur während einer `XRSession` funktioniert (xr.enabled kurz abschalten).
 
 ## Offene Fragen

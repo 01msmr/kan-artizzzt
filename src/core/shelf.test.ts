@@ -52,9 +52,13 @@ describe('WallShelf', () => {
     s.tick(2);
     expect(s.returnCan(can, s.slot('can-green').pos)).toEqual({ kind: 'rejected' });
   });
-  it('leere Dosen gehen in den Eimer', () => {
+  it('Eimer: im Eimer-Bereich landet jede Dose dort, leere Dosen sonst nirgends', () => {
     const s = new WallShelf({ colorIds });
-    expect(s.returnCan(new CanState('red', 'fat', 0), [0, 0, 0])).toEqual({ kind: 'bin' });
+    expect(s.returnCan(new CanState('red', 'fat', 0), s.binPos)).toEqual({ kind: 'bin' });
+    expect(s.returnCan(new CanState('red'), [s.binPos[0] + 0.1, s.binPos[1], s.binPos[2]])).toEqual({ kind: 'bin' });
+    const empty = new CanState('red', 'fat', 0);
+    expect(s.returnCan(empty, s.slot('can-red').pos)).toEqual({ kind: 'rejected' }); // leere Dose nicht ins Regal
+    expect(s.returnCan(empty, [3, 3, 3])).toEqual({ kind: 'rejected' });
   });
   it('Knappheits-Modus: begrenzter Vorrat, danach bleibt der Slot leer', () => {
     const s = new WallShelf({ colorIds, replenish: false, stockPerColor: 2, respawnSec: 0.5 });

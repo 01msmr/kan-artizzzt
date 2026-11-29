@@ -22,6 +22,9 @@ export interface ShelfOptions {
   stockPerColor?: number;
   snapRadius?: number;
   columns?: number;
+  /** Eimer für leere/aussortierte Dosen, relativ zum Regal. */
+  binPos?: Vec3;
+  binRadius?: number;
 }
 
 export type ReturnResult = { kind: 'slot'; slotId: string } | { kind: 'bin' } | { kind: 'rejected' };
@@ -33,12 +36,16 @@ export class WallShelf {
   readonly replenish: boolean;
   readonly respawnSec: number;
   readonly snapRadius: number;
+  readonly binPos: Vec3;
+  readonly binRadius: number;
   private reserve = new Map<string, number>();
 
   constructor(opts: ShelfOptions) {
     this.replenish = opts.replenish ?? true;
     this.respawnSec = opts.respawnSec ?? 1.5;
     this.snapRadius = opts.snapRadius ?? 0.08;
+    this.binPos = opts.binPos ?? [0, -0.14, 0.08];
+    this.binRadius = opts.binRadius ?? 0.2;
     const cols = opts.columns ?? 6;
     const dx = 0.12, rowY = [0.62, 0.34];
     opts.colorIds.forEach((colorId, i) => {
@@ -71,9 +78,13 @@ export class WallShelf {
     return can;
   }
 
-  /** Dose zurückgeben: leer → Eimer, sonst in den nächsten freien Slot ihrer Farbe in Reichweite. */
+  /**
+   * Dose loslassen an `localPos` (Regal-Koordinaten): im Eimer-Bereich → Eimer (egal ob leer), sonst eine angebrochene Dose
+   * in den nächsten freien Slot ihrer Farbe in Reichweite. Leere Dosen gehören nur in den Eimer. Sonst `rejected` (fällt zu Boden).
+   */
   returnCan(can: CanState, localPos: Vec3): ReturnResult {
-    if (can.empty) return { kind: 'bin' };
+    if (distance(this.binPos, localPos) <= this.binRadius) return { kind: 'bin' };
+    if (can.empty) return { kind: 'rejected' };
     let best: CanSlot | null = null;
     let bestD = this.snapRadius;
     for (const s of this.canSlots) {

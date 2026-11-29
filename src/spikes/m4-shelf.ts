@@ -1,0 +1,288 @@
+import * as THREE from 'three';
+import type { App } from '../common/app';
+import { Stroke } from '../common/painter';
+import { computeSpray } from '../common/spray';
+import { CanState, capById } from '../core/cans';
+import { rayPlane } from '../core/posterMath';
+import { ShakeDetector } from '../core/shaking';
+import { WallShelf, type CanSlot } from '../core/shelf';
+import { distance, type Vec3 } from '../core/vec';
+import palette from '../data/palette.json';
+import type { PlacedPoster } from '../poster/placedPoster';
+import { colorHex, colorName, makeCanMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
+import { M1Placement } from './m1-placement';
+
+type Side = 'left' | 'right';
+interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number }
+interface Falling { can: CanState; mesh: CanMesh; pos: THREE.Vector3; vel: THREE.Vector3; landed: number }
+
+const CONSUMPTION = [
+  { name: 'realistisch (1x)', v: 1 },
+  { name: 'Spaß (0,5x)', v: 0.5 },
+  { name: 'Test (25x): Dose in ~30 s leer', v: 25 },
+];
+const DESKTOP_DIST = 0.15;
+const DESKTOP_DWELL_FRAMES = 3;
+const GRAB_RADIUS_XR = 0.1;
+const GRAB_RADIUS_DESKTOP = 0.08;
+const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
+const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
+const FLOOR_Y = 0.08;
+const tup = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
+
+/**
+ * M4/M5: Wandregal neben dem Poster, Dosen greifen (Grip halten), Farbe = andere Dose. Beide Hände können je eine Dose halten.
+ * Dosen haben echte Füllmenge (400 ml), müssen geschüttelt werden, spucken bei wenig Druck und gehen leer. Leere Dosen kommen in den Eimer.
+ * Baut auf der Poster-Platzierung aus M1 auf.
+ */
+export class M4Shelf extends M1Placement {
+  title = 'M4/M5 · Regal & Dosen';
+  help = [
+    'Erst Poster aufhängen (Trigger A, Trigger B), dann erscheint das Regal rechts daneben',
+    'Grip an einer Dose halten = Dose nehmen und halten, Grip loslassen: am Regal einrasten, im Eimer entsorgen, sonst fällt sie',
+    'Trigger sprüht (Dose vorher schütteln!). Beide Hände können je eine Dose halten. B (rechts): Poster entfernen · A (rechts): Poster leeren',
+    'Linke Hand: X = Verbrauch (realistisch / Spaß / Test 25x), Y = Knappheit (begrenzter Vorrat)',
+  ];
+
+  protected paintWithRightHand = false;
+  protected gripRemovesPoster = false;
+
+  shelf: WallShelf | null = null;
+  view: ShelfView | null = null;
+  held: Record<Side, Held | null> = { left: null, right: null };
+  falling: Falling[] = [];
+  binned = 0;
+  /** Nur für Tests: feste Frame-Zeit für die Schüttel-Erkennung (Software-GL rendert nur ~10 fps, die Erkennung rechnet mit 72 Hz). */
+  fixedShakeDt: number | null = null;
+  consumptionIdx = 0;
+  scarcity = false;
+
+  private strokes: Record<Side, Stroke | null> = { left: null, right: null };
+  private hover: Record<Side, string | null> = { left: null, right: null };
+  private lastReport2 = 0;
+  private sceneRef!: THREE.Scene;
+
+  init(app: App): void {
+    super.init(app);
+    this.sceneRef = app.scene;
+  }
+
+  // ---------------- Poster <-> Regal ----------------
+
+  protected onPosterCreated(_app: App, poster: PlacedPoster): void {
+    this.buildShelf(poster);
+  }
+
+  protected onPosterRemoved(_app: App): void {
+    this.clearShelf();
+  }
+
+  private buildShelf(poster: PlacedPoster): void {
+    const r = poster.rect;
+    // Regalmitte rechts neben dem Poster, gleiche Wandebene, feste Höhe
+    const shelfWidth = 6 * 0.12 + 0.1;
+    const along = r.width / 2 + SHELF_GAP + shelfWidth / 2;
+    const base = [0, 1, 2].map((i) => r.center[i] + r.right[i] * along + r.normal[i] * 0.003) as unknown as Vec3;
+    const origin: Vec3 = [base[0], SHELF_BOTTOM_Y, base[2]];
+    this.shelf = new WallShelf({
+      colorIds: palette.map((p) => p.id),
+      replenish: !this.scarcity, stockPerColor: 2, respawnSec: 1.5,
+    });
+    this.view?.dispose();
+    this.view = new ShelfView(this.shelf, { origin, right: r.right, up: [0, 1, 0], normal: r.normal });
+    this.sceneRef.add(this.view.group);
+  }
+
+  private clearShelf(): void {
+    for (const side of ['left', 'right'] as Side[]) {
+      const h = this.held[side];
+      if (h) { h.mesh.removeFromParent(); this.held[side] = null; }
+      this.strokes[side]?.end(); this.strokes[side] = null;
+    }
+    for (const f of this.falling) f.mesh.removeFromParent();
+    this.falling = [];
+    this.view?.dispose();
+    this.view = null;
+    this.shelf = null;
+  }
+
+  // ---------------- pro Frame ----------------
+
+  protected beforeFlush(app: App, dt: number): void {
+    const poster = this.poster;
+    const shelf = this.shelf, view = this.view;
+    if (!poster || !shelf || !view) return;
+
+    const left = app.input.left;
+    if (app.renderer.xr.isPresenting) {
+      if (left.pressed('a')) this.consumptionIdx = (this.consumptionIdx + 1) % CONSUMPTION.length;
+      if (left.pressed('b')) { this.scarcity = !this.scarcity; this.buildShelf(poster); }
+    }
+    shelf.tick(dt);
+
+    const sides: Side[] = app.renderer.xr.isPresenting ? ['left', 'right'] : ['right'];
+    for (const side of sides) {
+      this.handle(app, side, dt, poster);
+    }
+    this.updateFalling(dt);
+
+    view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x));
+    view.sync();
+    this.report2(app);
+  }
+
+  private hand(app: App, side: Side) { return side === 'left' ? app.input.left : app.input.right; }
+
+  /** XR: Position der Hand (Grip). Desktop: Schnittpunkt des Strahls mit der Ebene der Regal-Slots. */
+  private interactionPoint(app: App, side: Side): Vec3 | null {
+    const h = this.hand(app, side);
+    if (!h.valid) return null;
+    if (app.renderer.xr.isPresenting) return tup(h.gripPos);
+    const f = this.view!.frame;
+    const planePt: Vec3 = [f.origin[0] + f.normal[0] * 0.05, f.origin[1] + f.normal[1] * 0.05, f.origin[2] + f.normal[2] * 0.05];
+    return rayPlane(tup(h.origin), tup(h.dir), planePt, f.normal)?.point ?? null;
+  }
+
+  private nearestSlot(pt: Vec3, radius: number): CanSlot | null {
+    let best: CanSlot | null = null, bd = radius;
+    for (const s of this.shelf!.canSlots) {
+      if (!s.can) continue;
+      const d = distance(pt, this.view!.toWorld(s.pos));
+      if (d <= bd) { best = s; bd = d; }
+    }
+    return best;
+  }
+
+  private handle(app: App, side: Side, dt: number, poster: PlacedPoster): void {
+    const h = this.hand(app, side);
+    const xr = app.renderer.xr.isPresenting;
+    const pt = this.interactionPoint(app, side);
+    let held = this.held[side];
+
+    if (!held) {
+      const cand = pt ? this.nearestSlot(pt, xr ? GRAB_RADIUS_XR : GRAB_RADIUS_DESKTOP) : null;
+      this.hover[side] = cand?.id ?? null;
+      if (cand && h.pressed('squeeze')) {
+        const can = this.shelf!.takeCan(cand.id);
+        if (can) {
+          if (!xr) can.shaken = 1; // am Desktop gibt es kein Schütteln
+          const mesh = makeCanMesh(colorHex(can.colorId));
+          this.sceneRef.add(mesh);
+          held = { can, mesh, shake: new ShakeDetector(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), accel: 0 };
+          this.held[side] = held;
+          this.hover[side] = null;
+          app.input.pulse(h, 0.5, 40);
+        }
+      }
+      if (!held) { this.strokes[side]?.end(); this.strokes[side] = null; return; }
+    }
+
+    // --- Dose folgt der Hand ---
+    const prev = held.pos.clone();
+    if (xr && h.valid) {
+      const d = new THREE.Vector3(...tup(h.dir));
+      held.pos.set(h.origin.x, h.origin.y, h.origin.z).addScaledVector(d, -0.07); // Düse an der Strahlspitze
+      held.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      const sdt = this.fixedShakeDt ?? dt;
+      held.accel = held.shake.push(tup(h.gripPos), sdt);
+      held.can.shake(held.accel, sdt);
+    } else if (!xr && pt) {
+      const n = this.view!.frame.normal;
+      held.pos.set(pt[0] + n[0] * 0.08, pt[1] + n[1] * 0.08, pt[2] + n[2] * 0.08);
+      held.mesh.quaternion.identity();
+    }
+    held.mesh.position.copy(held.pos);
+    if (dt > 0) held.vel.copy(held.pos).sub(prev).divideScalar(dt);
+    held.can.rest(dt);
+    held.mesh.setFill(held.can.fraction);
+
+    // --- Loslassen ---
+    if (!h.held('squeeze')) { this.release(app, side, pt); return; }
+
+    // --- Sprühen ---
+    this.spray(app, side, dt, poster, h);
+  }
+
+  private release(app: App, side: Side, pt: Vec3 | null): void {
+    const held = this.held[side]!;
+    this.held[side] = null;
+    this.strokes[side]?.end(); this.strokes[side] = null;
+    const h = this.hand(app, side);
+    if (pt) {
+      const r = this.shelf!.returnCan(held.can, this.view!.toLocal(pt));
+      if (r.kind === 'slot') { held.mesh.removeFromParent(); app.input.pulse(h, 0.5, 50); return; }
+      if (r.kind === 'bin') { held.mesh.removeFromParent(); this.binned++; app.input.pulse(h, 0.3, 50); return; }
+    }
+    // sonst fällt die Dose (mit der Handgeschwindigkeit)
+    this.falling.push({ can: held.can, mesh: held.mesh, pos: held.pos.clone(), vel: held.vel.clone().multiplyScalar(0.8), landed: 0 });
+  }
+
+  private updateFalling(dt: number): void {
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const f = this.falling[i];
+      f.vel.y -= 9.81 * dt;
+      f.pos.addScaledVector(f.vel, dt);
+      if (f.pos.y <= FLOOR_Y) {
+        f.pos.y = FLOOR_Y; f.vel.set(0, 0, 0); f.landed += dt;
+        f.mesh.rotation.z = Math.PI / 2;
+      }
+      f.mesh.position.copy(f.pos);
+      if (f.landed > 3) {
+        // nach 3 s zurück ins Regal (angebrochen und Platz frei), sonst weg
+        if (!f.can.empty) {
+          const slot = this.shelf!.canSlots.find((s) => s.colorId === f.can.colorId);
+          if (slot) this.shelf!.returnCan(f.can, slot.pos);
+        }
+        f.mesh.removeFromParent();
+        this.falling.splice(i, 1);
+      }
+    }
+  }
+
+  private spray(app: App, side: Side, dt: number, poster: PlacedPoster, h: ReturnType<M4Shelf['hand']>): void {
+    const held = this.held[side]!;
+    const trig = h.valid ? h.trigger : 0;
+    const tick = held.can.spray(trig, dt, { consumptionScale: CONSUMPTION[this.consumptionIdx].v });
+    if (trig > 0.05 && tick.flow <= 0) { app.input.pulse(h, 0.05, 20); } // leer: nur Zischen
+
+    const stroke = this.strokes[side];
+    if (trig < 0.05 || tick.flow <= 0) { stroke?.end(); this.strokes[side] = null; return; }
+
+    const o = tup(h.origin), d = tup(h.dir);
+    const hit = poster.intersect(o, d);
+    if (!hit) { stroke?.end(); this.strokes[side] = null; return; }
+
+    const cap = capById(held.can.capId);
+    const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
+    const sp = computeSpray(dist, cap, trig, dt);
+    const factor = tick.flow / Math.max(trig, 1e-3);          // Druck und Durchmischung der Dose
+    poster.painter.setBrush(cap.soft, cap.grain);
+    const st = (this.strokes[side] ??= new Stroke(poster.painter, new THREE.Color(), app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES));
+    st.color.set(colorHex(held.can.colorId));
+    st.extend(hit.px.x, hit.px.y, Math.max(0.6, sp.radiusM * poster.pxPerM), sp.flow * factor);
+    poster.painter.flush();     // zwischen den Händen flushen: Pinselparameter (Cap) gelten pro Draw
+    poster.lock();
+    app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30);
+  }
+
+  // ---------------- Anzeige ----------------
+
+  private describe(h: Held | null): string {
+    if (!h) return '-';
+    const c = h.can;
+    const mix = c.shaken < 0.2 ? ' · ungeschüttelt' : c.shaken < 0.7 ? ' · halb gemischt' : '';
+    return `${colorName(c.colorId)} ${(c.fraction * 100).toFixed(0)} % (${c.volumeMl.toFixed(0)} ml)${c.empty ? ' LEER' : ''}${mix}`;
+  }
+
+  private report2(app: App): void {
+    const now = performance.now();
+    if (now - this.lastReport2 < 300) return;
+    this.lastReport2 = now;
+    const L = app.log;
+    L.setStatus('Linke Dose', this.describe(this.held.left));
+    L.setStatus('Rechte Dose', this.describe(this.held.right));
+    L.setStatus('Verbrauch', CONSUMPTION[this.consumptionIdx].name);
+    const stock = this.shelf ? (this.shelf.replenish ? 'unbegrenzt' : `${palette.reduce((n, p) => n + this.shelf!.remainingStock(p.id), 0)} Dosen`) : '-';
+    L.setStatus('Vorrat', `${stock} · Eimer: ${this.binned}${this.falling.length ? ` · am Boden: ${this.falling.length}` : ''}`);
+  }
+}
