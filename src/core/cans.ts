@@ -5,6 +5,8 @@ export interface CapDef {
   name: string;
   coneDeg: number;
   mlPerSec: number;
+  /** Deckkraft pro Sekunde bei 10 cm Abstand und vollem Trigger (Spraymodell, siehe common/spray.ts). */
+  flow: number;
   soft: number;
   grain: number;
   ovalAspect: number;

@@ -41,7 +41,7 @@ export class M1Placement implements Spike {
   mr: MrWallProvider | null = null;
   drag: { corner: Corner; opposite: Vec3 } | null = null;
 
-  private room!: THREE.Group;
+  protected room!: THREE.Group;
   private previewGroup = new THREE.Group();
   private previewFill!: THREE.Mesh;
   private previewLine!: THREE.LineLoop;
@@ -50,7 +50,14 @@ export class M1Placement implements Spike {
   private aspectIdx = 0;
   private armed = true;
   private stroke: Stroke | null = null;
-  private message = '';
+  protected message = '';
+
+  // Einhängepunkte für Erweiterungen (M4)
+  protected paintWithRightHand = true;   // M1: rechter Controller sprüht mit fester Farbe
+  protected gripRemovesPoster = true;    // M1: Grip abseits der Ecken entfernt das Poster (M4 braucht den Grip für Dosen)
+  protected onPosterCreated(_app: App, _poster: PlacedPoster): void {}
+  protected onPosterRemoved(_app: App): void {}
+  protected beforeFlush(_app: App, _dt: number): void {}
   private lastReport = 0;
 
   init(app: App): void {
@@ -107,14 +114,14 @@ export class M1Placement implements Spike {
     const wallHit = h.valid ? this.provider.raycast(o, d) : null;
 
     this.updateReticle(wallHit);
-    if (!this.poster) this.placing(app, h, wallHit); else this.placed(app, h, o, d);
-    if (this.poster) { this.poster.update(dt); this.poster.painter.flush(); }
+    if (!this.poster) this.placing(app, h, wallHit); else this.placed(app, h, o, d, dt);
+    if (this.poster) { this.poster.update(dt); this.beforeFlush(app, dt); this.poster.painter.flush(); }
     this.report(app, wallHit);
   }
 
   // ---------------- Platzieren ----------------
 
-  private placing(app: App, h: App['input']['right'], wallHit: (WallHit & { t: number }) | null): void {
+  protected placing(app: App, h: App['input']['right'], wallHit: (WallHit & { t: number }) | null): void {
     const preview = this.tool.hover(wallHit);
 
     if (h.pressed('b')) {
@@ -163,6 +170,7 @@ export class M1Placement implements Spike {
   private createPoster(app: App, rect: PosterRect): void {
     this.poster = new PlacedPoster(app.renderer, rect);
     app.scene.add(this.poster.group);
+    this.onPosterCreated(app, this.poster);
     this.poster.setHandlesVisible(true);
     this.poster.slap();
     this.armed = false; // Trigger erst loslassen, sonst wird beim Bestätigen sofort gesprüht
@@ -173,7 +181,15 @@ export class M1Placement implements Spike {
 
   // ---------------- Aufgehängt: Griffe, Sprühen ----------------
 
-  private placed(app: App, h: App['input']['right'], o: Vec3, d: Vec3): void {
+  protected removePoster(app: App): void {
+    this.endStroke();
+    this.poster?.dispose();
+    this.poster = null;
+    this.tool.reset();
+    this.onPosterRemoved(app);
+  }
+
+  protected placed(app: App, h: App['input']['right'], o: Vec3, d: Vec3, dt: number): void {
     const poster = this.poster!;
     const pt = h.valid ? poster.planePoint(o, d) : null;
     const near = pt && !poster.locked ? poster.cornerNear(pt) : null;
@@ -184,14 +200,12 @@ export class M1Placement implements Spike {
         this.endStroke();
         this.drag = { corner: near, opposite: corner(poster.rect, OPPOSITE[near]) };
         app.input.pulse(h, 0.3, 40);
-      } else {
-        this.endStroke();
-        poster.dispose();
-        this.poster = null;
-        this.tool.reset();
+      } else if (this.gripRemovesPoster) {
+        this.removePoster(app);
         return;
       }
     }
+    if (!this.gripRemovesPoster && h.pressed('b')) { this.removePoster(app); return; }
 
     if (this.drag) {
       if (h.held('squeeze')) {
@@ -205,12 +219,13 @@ export class M1Placement implements Spike {
 
     if (!this.armed && h.trigger < 0.2) this.armed = true;
     if (h.pressed('a')) { this.endStroke(); poster.painter.clear(); }
+    if (!this.paintWithRightHand) return;
 
     const hit = h.valid && this.armed && h.trigger > 0.05 ? poster.intersect(o, d) : null;
     if (hit) {
       const cap = CAPS[1];
       const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
-      const sp = computeSpray(dist, cap, h.trigger, 1 / 72);
+      const sp = computeSpray(dist, cap, h.trigger, dt);
       poster.painter.setBrush(cap.soft, cap.grain);
       this.stroke ??= new Stroke(poster.painter, new THREE.Color(0xe53935), app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES);
       this.stroke.extend(hit.px.x, hit.px.y, Math.max(0.6, sp.radiusM * poster.pxPerM), sp.flow);

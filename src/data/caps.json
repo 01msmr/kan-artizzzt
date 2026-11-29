@@ -1,7 +1,57 @@
 [
-  { "id": "skinny",   "name": "Skinny",      "coneDeg": 3,  "mlPerSec": 0.30, "soft": 0.25, "grain": 0.35, "ovalAspect": 1,   "rollSensitive": false },
-  { "id": "standard", "name": "Standard",    "coneDeg": 8,  "mlPerSec": 0.55, "soft": 0.60, "grain": 0.60, "ovalAspect": 1,   "rollSensitive": false },
-  { "id": "fat",      "name": "Fat",         "coneDeg": 18, "mlPerSec": 1.20, "soft": 0.80, "grain": 0.80, "ovalAspect": 1,   "rollSensitive": false },
-  { "id": "fan",      "name": "Fan",         "coneDeg": 15, "mlPerSec": 0.90, "soft": 0.50, "grain": 0.50, "ovalAspect": 3.0, "rollSensitive": true },
-  { "id": "soft",     "name": "Soft/Dither", "coneDeg": 10, "mlPerSec": 0.70, "soft": 0.90, "grain": 1.00, "ovalAspect": 1,   "rollSensitive": false }
+  {
+    "id": "skinny",
+    "name": "Skinny",
+    "coneDeg": 3,
+    "mlPerSec": 0.3,
+    "soft": 0.25,
+    "grain": 0.35,
+    "ovalAspect": 1,
+    "rollSensitive": false,
+    "flow": 20
+  },
+  {
+    "id": "standard",
+    "name": "Standard",
+    "coneDeg": 8,
+    "mlPerSec": 0.55,
+    "soft": 0.6,
+    "grain": 0.6,
+    "ovalAspect": 1,
+    "rollSensitive": false,
+    "flow": 14
+  },
+  {
+    "id": "fat",
+    "name": "Fat",
+    "coneDeg": 18,
+    "mlPerSec": 1.2,
+    "soft": 0.8,
+    "grain": 0.8,
+    "ovalAspect": 1,
+    "rollSensitive": false,
+    "flow": 9
+  },
+  {
+    "id": "fan",
+    "name": "Fan",
+    "coneDeg": 15,
+    "mlPerSec": 0.9,
+    "soft": 0.5,
+    "grain": 0.5,
+    "ovalAspect": 3.0,
+    "rollSensitive": true,
+    "flow": 11
+  },
+  {
+    "id": "soft",
+    "name": "Soft/Dither",
+    "coneDeg": 10,
+    "mlPerSec": 0.7,
+    "soft": 0.9,
+    "grain": 1.0,
+    "ovalAspect": 1,
+    "rollSensitive": false,
+    "flow": 10
+  }
 ]
