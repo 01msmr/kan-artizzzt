@@ -1,0 +1,14 @@
+[
+  { "id": "red",     "name": "Rot",        "hex": "#e53935" },
+  { "id": "orange",  "name": "Orange",     "hex": "#fb8c00" },
+  { "id": "yellow",  "name": "Gelb",       "hex": "#fdd835" },
+  { "id": "green",   "name": "Grün",       "hex": "#43a047" },
+  { "id": "teal",    "name": "Türkis",     "hex": "#00acc1" },
+  { "id": "blue",    "name": "Blau",       "hex": "#1e88e5" },
+  { "id": "purple",  "name": "Violett",    "hex": "#8e24aa" },
+  { "id": "pink",    "name": "Pink",       "hex": "#ec407a" },
+  { "id": "brown",   "name": "Braun",      "hex": "#6d4c41" },
+  { "id": "black",   "name": "Schwarz",    "hex": "#111111" },
+  { "id": "white",   "name": "Weiß",       "hex": "#fafafa" },
+  { "id": "silver",  "name": "Silber",     "hex": "#b0bec5" }
+]

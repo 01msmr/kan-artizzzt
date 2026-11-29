@@ -5,6 +5,9 @@ Der Code liegt in `src/spikes/`, gemeinsame Bausteine in `src/common/`.
 
 ## Starten
 
+Am einfachsten über die bereitgestellte Seite (nach Einrichtung siehe `docs/DEPLOY.md`): `https://artizzzt.msmr.co/#s1` auf der Quest öffnen.
+Lokal:
+
 ```bash
 npm install
 npm run dev        # https://<LAN-IP>:5173  (self-signed, Warnung im Quest Browser bestätigen)
@@ -79,3 +82,9 @@ oder nativer Pfad (Spatial Anchors via Unity/Meta-SDK).
   Offscreen-Rendern während `XRSession`) sind **noch nicht auf einer echten Quest gelaufen**.
 - Painter nutzt keine Mipmaps und keine Kachelung (M2).
 - Spraymodell und Spray-Parameter sind nur Platzhalter (`src/common/spray.ts`).
+
+## Automatische Tests (ohne Quest)
+- `npm test`: Unit-Tests der Kernlogik (`src/core`, Filter, Spraymodell).
+- `npm run test:e2e`: simulierte Quest 3 (IWER + synthetischer Raum) in Headless-Chromium. Prüft die XR-Codepfade der Spikes
+  (Offscreen-Malen in der Session, Plane Detection/hit-test, Filter im Frame-Loop, Anchor-Persistenz/-Restore).
+  Das ist ein Emulator: Er belegt, dass **unser Code** korrekt mit der WebXR-API umgeht, nicht, was der echte Quest Browser liefert.

@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import palette from '../data/palette.json';
+import { WallShelf } from './shelf';
+import { CanState } from './cans';
+
+const colorIds = palette.map((p) => p.id);
+
+describe('WallShelf', () => {
+  it('hat 12 Dosen-Slots (je Farbe) und einen Slot pro Cap, alle Dosen voll', () => {
+    const s = new WallShelf({ colorIds });
+    expect(s.canSlots).toHaveLength(12);
+    expect(s.capSlots).toHaveLength(5);
+    expect(s.canSlots.every((x) => x.can && x.can.fraction === 1)).toBe(true);
+  });
+  it('Slots stehen in zwei Reihen ohne Überlappung', () => {
+    const s = new WallShelf({ colorIds });
+    const ys = new Set(s.canSlots.map((x) => x.pos[1]));
+    expect(ys.size).toBe(2);
+    for (const a of s.canSlots) for (const b of s.canSlots) if (a !== b) {
+      expect(Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1])).toBeGreaterThan(0.08);
+    }
+  });
+  it('Nehmen leert den Slot, Nachschub kommt nach respawnSec (Standard-Modus)', () => {
+    const s = new WallShelf({ colorIds, respawnSec: 2 });
+    const can = s.takeCan('can-red')!;
+    expect(can.colorId).toBe('red');
+    expect(s.slot('can-red').can).toBeNull();
+    expect(s.takeCan('can-red')).toBeNull();
+    s.tick(1); expect(s.slot('can-red').can).toBeNull();
+    s.tick(1.1); expect(s.slot('can-red').can).not.toBeNull();
+    expect(s.slot('can-red').can).not.toBe(can);
+  });
+  it('Zurückstellen in den freien Slot (vor dem Nachschub) nimmt die angebrochene Dose auf', () => {
+    const s = new WallShelf({ colorIds });
+    const can = s.takeCan('can-blue')!;
+    can.spray(1, 30);
+    const pos = s.slot('can-blue').pos;
+    expect(s.returnCan(can, [pos[0] + 0.02, pos[1], pos[2]])).toEqual({ kind: 'slot', slotId: 'can-blue' });
+    s.tick(10);
+    expect(s.slot('can-blue').can).toBe(can); // kein zweiter Respawn
+  });
+  it('Zurückstellen nur in Slot der eigenen Farbe und in Reichweite', () => {
+    const s = new WallShelf({ colorIds });
+    const can = s.takeCan('can-blue')!;
+    expect(s.returnCan(can, [5, 5, 5])).toEqual({ kind: 'rejected' });
+    const red = s.slot('can-red').pos;
+    expect(s.returnCan(can, red)).toEqual({ kind: 'rejected' });
+  });
+  it('Zurückstellen in einen bereits aufgefüllten Slot wird abgelehnt', () => {
+    const s = new WallShelf({ colorIds, respawnSec: 1 });
+    const can = s.takeCan('can-green')!;
+    s.tick(2);
+    expect(s.returnCan(can, s.slot('can-green').pos)).toEqual({ kind: 'rejected' });
+  });
+  it('leere Dosen gehen in den Eimer', () => {
+    const s = new WallShelf({ colorIds });
+    expect(s.returnCan(new CanState('red', 'fat', 0), [0, 0, 0])).toEqual({ kind: 'bin' });
+  });
+  it('Knappheits-Modus: begrenzter Vorrat, danach bleibt der Slot leer', () => {
+    const s = new WallShelf({ colorIds, replenish: false, stockPerColor: 2, respawnSec: 0.5 });
+    expect(s.remainingStock('red')).toBe(2);
+    s.takeCan('can-red'); s.tick(1);
+    expect(s.slot('can-red').can).not.toBeNull();
+    expect(s.remainingStock('red')).toBe(1);
+    s.takeCan('can-red'); s.tick(5);
+    expect(s.slot('can-red').can).toBeNull();
+    expect(s.remainingStock('red')).toBe(0);
+  });
+});

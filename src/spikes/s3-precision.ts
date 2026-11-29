@@ -21,10 +21,13 @@ function distToGuide(p: THREE.Vector2, g: Guide): number {
 }
 const nearest = (p: THREE.Vector2) => GUIDES.reduce((m, g) => Math.min(m, distToGuide(p, g)), Infinity);
 
+// Startwerte aus der Lag-Simulation (src/common/oneEuro.test.ts): bei β=5 beträgt der Nachlauf schon bei 0,1 m/s 8–14 mm,
+// für scharfe Kanten brauchen wir β im Bereich 20–50 (Geschwindigkeit in m/s). Mit echten Quest-Daten nachtunen.
 const PRESETS = [
   { name: 'Filter AUS', minCutoff: 0, beta: 0 },
-  { name: 'mild (1.5 Hz, β5)', minCutoff: 1.5, beta: 5 },
-  { name: 'stark (0.6 Hz, β5)', minCutoff: 0.6, beta: 5 },
+  { name: 'mild (1.5 Hz, β20)', minCutoff: 1.5, beta: 20 },
+  { name: 'fein (1.0 Hz, β50)', minCutoff: 1.0, beta: 50 },
+  { name: 'stark (0.6 Hz, β20)', minCutoff: 0.6, beta: 20 },
 ];
 
 class Stats {
@@ -53,7 +56,7 @@ export class S3Precision implements Spike {
   ];
   private poster!: Poster;
   private cap = CAPS[0];
-  private preset = 1;
+  private preset = 1; // mild
   private fo = new OneEuroVec3();
   private fd = new OneEuroVec3();
   private raw = new Stats();
