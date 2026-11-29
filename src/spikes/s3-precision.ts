@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { App, Spike } from '../common/app';
 import { Poster } from '../common/poster';
+import { Stroke } from '../common/painter';
 import { CAPS, computeSpray } from '../common/spray';
 import { OneEuroVec3 } from '../common/oneEuro';
 
@@ -23,6 +24,10 @@ const nearest = (p: THREE.Vector2) => GUIDES.reduce((m, g) => Math.min(m, distTo
 
 // Startwerte aus der Lag-Simulation (src/common/oneEuro.test.ts): bei β=5 beträgt der Nachlauf schon bei 0,1 m/s 8–14 mm,
 // für scharfe Kanten brauchen wir β im Bereich 20–50 (Geschwindigkeit in m/s). Mit echten Quest-Daten nachtunen.
+/** Desktop/iPad: fester Sprühabstand statt Kameraabstand (siehe S2). */
+const DESKTOP_DIST = 0.08;
+const DESKTOP_DWELL_FRAMES = 3;
+
 const PRESETS = [
   { name: 'Filter AUS', minCutoff: 0, beta: 0 },
   { name: 'mild (1.5 Hz, β20)', minCutoff: 1.5, beta: 20 },
@@ -61,7 +66,7 @@ export class S3Precision implements Spike {
   private fd = new OneEuroVec3();
   private raw = new Stats();
   private fil = new Stats();
-  private last: { x: number; y: number; r: number } | null = null;
+  private stroke: Stroke | null = null;
   private jitRaw: THREE.Vector2[] = [];
   private jitFil: THREE.Vector2[] = [];
   private jitPos: THREE.Vector3[] = [];
@@ -92,6 +97,11 @@ export class S3Precision implements Spike {
     this.poster.painter.setBrush(this.cap.soft * 0.6, this.cap.grain * 0.5);
   }
 
+  private endStroke(): void {
+    this.stroke?.end();
+    this.stroke = null;
+  }
+
   private applyPreset(): void {
     const p = PRESETS[this.preset];
     this.fo.set(Math.max(p.minCutoff, 1e-3), p.beta);
@@ -101,7 +111,7 @@ export class S3Precision implements Spike {
   update(app: App, dt: number): void {
     const h = app.input.right;
     const t = performance.now() / 1000;
-    if (h.pressed('a')) { this.raw.reset(); this.fil.reset(); this.poster.painter.clear(); this.last = null; }
+    if (h.pressed('a')) { this.raw.reset(); this.fil.reset(); this.endStroke(); this.poster.painter.clear(); }
     if (h.pressed('b')) { this.preset = (this.preset + 1) % PRESETS.length; this.applyPreset(); app.log.log('Preset:', PRESETS[this.preset].name); }
 
     // gefilterte Pose (Position + Richtung), bei "AUS" identisch zur Rohpose
@@ -117,20 +127,17 @@ export class S3Precision implements Spike {
 
     // Malen mit der aktiven (gefilterten) Pose
     if (hitFil && h.trigger > 0.05) {
-      const sp = computeSpray(hitFil.t, this.cap, h.trigger, dt);
+      const dist = app.renderer.xr.isPresenting ? hitFil.t : DESKTOP_DIST;
+      const sp = computeSpray(dist, this.cap, h.trigger, dt);
       const r = Math.max(0.6, sp.radiusM * this.poster.pxPerM);
-      const prev = this.last;
-      this.poster.painter.add({
-        ax: prev ? prev.x : hitFil.px.x, ay: prev ? prev.y : hitFil.px.y, bx: hitFil.px.x, by: hitFil.px.y,
-        r0: prev ? prev.r : r, r1: r, flow: Math.min(1, sp.flow * 2), color: this.color, startCap: !prev,
-      });
-      this.last = { x: hitFil.px.x, y: hitFil.px.y, r };
+      this.stroke ??= new Stroke(this.poster.painter, this.color, app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES);
+      this.stroke.extend(hitFil.px.x, hitFil.px.y, r, Math.min(1, sp.flow * 2));
       // Abweichungsstatistik nur, wenn man wirklich nachfährt (< 3 cm von einer Referenzlinie)
       if (hitRaw && hitFil) {
         const dRaw = nearest(hitRaw.local), dFil = nearest(hitFil.local);
         if (dFil < 0.03) { this.raw.add(dRaw); this.fil.add(dFil); }
       }
-    } else this.last = null;
+    } else this.endStroke();
     this.poster.painter.flush();
 
     // Jitter-Messung (Grip halten)

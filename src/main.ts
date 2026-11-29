@@ -1,4 +1,5 @@
 import { App, type Spike } from './common/app';
+import * as painter from './common/painter';
 
 const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<Spike> }> = {
   s1: { title: 'S1 · Wand-Erkennung', desc: 'Plane Detection / hit-test auf der Quest 3: Stabilität der Wandebene.',
@@ -18,7 +19,7 @@ const ui = document.getElementById('ui')!;
 if (SPIKES[id]) {
   SPIKES[id].load().then((spike) => {
     const app = new App(spike);
-    (window as any).__kan = { app, spike }; // Test-Hook (tests/e2e)
+    (window as any).__kan = { app, spike, painter }; // Test-Hook (tests/e2e)
     return app.start();
   });
 } else {

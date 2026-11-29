@@ -48,6 +48,9 @@ von 400 aus hochfahren, bis Frames > 13,8 ms; linken Trigger erneut drücken →
 **Messwerte:** fps, Frame-ms (avg/p95/max) mit und ohne Stress, ggf. GPU-ms (wenn `EXT_disjoint_timer_query_webgl2` da ist).
 **Bestanden, wenn:** ≥ 400 Segmente/Frame bei 72 Hz stabil (p95 < 13,8 ms). Schnelle Striche bleiben lückenlos.
 **Qualität prüfen:** Perlenketten/Nähte an Segmentübergängen bei schnellen Kurven, Kantenschärfe der Skinny-Linie.
+Die Verbindungen sind pixelgenau getestet (`tests/e2e/painter.test.ts`: gerade, Kurve, 90°-Ecke, Kappen, langsame Bewegung, Verweilen).
+Jeder Pixel eines Strichs wird genau einmal gemalt: Ein Segment lässt die Fläche des vorherigen aus und bekommt eine runde Startkappe,
+die nur jenseits der Endebene des Vorgängers malt (`Stroke` in `src/common/painter.ts`). Verweilen sammelt Farbe (`1-(1-f)^n`).
 
 ## S3 – Controller-Präzision
 **Frage:** Wie genau kann man Kanten nah und diagonal nachfahren, und was bringt der One-Euro-Filter?
@@ -81,6 +84,7 @@ oder nativer Pfad (Spatial Anchors via Unity/Meta-SDK).
 - Nur am Desktop getestet (Headless-Chromium, Software-GL). Alle XR-spezifischen Pfade (Controllerpose, Plane Detection, Anchors,
   Offscreen-Rendern während `XRSession`) sind **noch nicht auf einer echten Quest gelaufen**.
 - Painter nutzt keine Mipmaps und keine Kachelung (M2).
+- Desktop/iPad: Der Strahl geht von der Kamera aus. Für Spotgröße und Deckkraft wird deshalb ein fester Sprühabstand angenommen (S2: 15 cm, S3: 8 cm). Verweilen zählt dort erst nach 3 Frames ohne Bewegung (Zeigerereignisse kommen seltener als Frames).
 - Spraymodell und Spray-Parameter sind nur Platzhalter (`src/common/spray.ts`).
 
 ## Automatische Tests (ohne Quest)

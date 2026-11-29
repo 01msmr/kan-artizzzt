@@ -4,19 +4,18 @@ const VERT = /* glsl */ `
 attribute vec4 aSeg;   // Start(x,y), Ende(x,y) in Canvas-Pixeln
 attribute vec4 aRad;   // r0, r1, flow, seed
 attribute vec3 aCol;
-attribute float aCap;  // 1 = runde Startkappe (Strichanfang), 0 = stumpf (nahtloser Anschluss)
+attribute vec4 aPrev;  // Anschluss: Richtung (x,y) und Länge (z) des vorherigen Segments im selben Strich, z = 0: kein Anschluss
 uniform vec2 uSize;
-varying vec2 vPx;
 flat varying vec4 vSeg;
 flat varying vec4 vRad;
 flat varying vec3 vCol;
-flat varying float vCap;
+flat varying vec4 vPrev;
 void main() {
   float rmax = max(aRad.x, aRad.y) + 1.5;
   vec2 mn = min(aSeg.xy, aSeg.zw) - rmax;
   vec2 mx = max(aSeg.xy, aSeg.zw) + rmax;
   vec2 px = mix(mn, mx, position.xy * 0.5 + 0.5);
-  vPx = px; vSeg = aSeg; vRad = aRad; vCol = aCol; vCap = aCap;
+  vSeg = aSeg; vRad = aRad; vCol = aCol; vPrev = aPrev;
   gl_Position = vec4(px / uSize * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
@@ -24,32 +23,48 @@ const FRAG = /* glsl */ `
 precision highp float;
 uniform float uSoft;
 uniform float uGrain;
-varying vec2 vPx;
 flat varying vec4 vSeg;
 flat varying vec4 vRad;
 flat varying vec3 vCol;
-flat varying float vCap;
+flat varying vec4 vPrev;
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
 void main() {
+  // gl_FragCoord statt interpolierter Position: exakte Pixelmitte. Sonst entscheiden zwei Segmente an ihrer gemeinsamen
+  // Grenze wegen Interpolationsfehlern (~0,004 px) unterschiedlich (Lücken oder Doppelpixel).
+  vec2 px = gl_FragCoord.xy;
   vec2 a = vSeg.xy; vec2 ab = vSeg.zw - a;
   float l2 = dot(ab, ab);
+  vec2 q = px - a;
   float t = 0.0;
+  bool inCap = false;
   if (l2 > 1e-4) {
-    t = dot(vPx - a, ab) / l2;
-    if (t > 1.0) discard;                    // Ende stumpf: der nächste Abschnitt beginnt exakt hier
-    if (t < 0.0 && vCap < 0.5) discard;      // Anfang nur beim ersten Abschnitt rund
+    t = dot(q, ab) / l2;
+    if (t > 1.0) discard;                    // Ende stumpf: der nächste Abschnitt (oder die Endkappe) schließt exakt an
+    inCap = t < 0.0;                         // t < 0: runde Startkappe (= runde Verbindung zum vorherigen Segment)
     t = clamp(t, 0.0, 1.0);
+  } else {
+    inCap = true;                            // Länge 0 mit Anschluss = Endkappe, gilt wie eine Startkappe
+  }
+  // Anschluss an das vorherige Segment: dessen Fläche ist schon gemalt, hier auslassen (jeder Pixel nur einmal).
+  if (vPrev.z > 0.0) {
+    float along = dot(q, vPrev.xy);          // Position relativ zur Endebene des vorherigen Segments
+    float lat = abs(q.x * vPrev.y - q.y * vPrev.x);
+    // Kappe: nur jenseits der Endebene malen (der Keil der Außenseite). Dahinter liegt schon Farbe, auch wenn das
+    // vorherige Segment kürzer als der Radius ist.
+    if (inCap && along <= 0.0) discard;
+    // Rechteck: die Überlappung auf der Innenseite des Knicks auslassen
+    if (!inCap && along <= 0.0 && along >= -vPrev.z && lat <= vRad.x) discard;
   }
   float r = mix(vRad.x, vRad.y, t);
-  float d = length(vPx - a - ab * t);
+  float d = length(q - ab * t);
   float w = max(1.0, r * uSoft);
   float core = 1.0 - smoothstep(r - w, r, d);
   if (core <= 0.0) discard;
-  float n = hash(floor(vPx) + vRad.w * 37.0);
+  float n = hash(floor(px) + vRad.w * 37.0);
   float grain = mix(1.0, smoothstep(0.15, 0.85, n), uGrain);
   float alpha = clamp(core * vRad.z * grain, 0.0, 1.0);
   gl_FragColor = vec4(vCol * alpha, alpha);   // premultiplied
@@ -60,7 +75,8 @@ export interface Segment {
   r0: number; r1: number;                         // Radien in Pixeln
   flow: number;                                   // Deckkraft 0..1
   color: THREE.Color;
-  startCap: boolean;
+  /** Richtung (normiert) und Länge des vorherigen Segments im selben Strich. prevLen = 0: kein Anschluss. */
+  prevDx?: number; prevDy?: number; prevLen?: number;
 }
 
 /**
@@ -75,7 +91,7 @@ export class SegmentPainter {
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private geo = new THREE.InstancedBufferGeometry();
-  private seg: Float32Array; private rad: Float32Array; private col: Float32Array; private cap: Float32Array;
+  private seg: Float32Array; private rad: Float32Array; private col: Float32Array; private prev: Float32Array;
   private attrs: THREE.InstancedBufferAttribute[] = [];
   private count = 0;
   private seed = 0;
@@ -91,7 +107,7 @@ export class SegmentPainter {
     this.seg = new Float32Array(maxSegments * 4);
     this.rad = new Float32Array(maxSegments * 4);
     this.col = new Float32Array(maxSegments * 3);
-    this.cap = new Float32Array(maxSegments);
+    this.prev = new Float32Array(maxSegments * 4);
 
     const corner = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]);
     this.geo.setAttribute('position', new THREE.BufferAttribute(corner, 3));
@@ -102,7 +118,7 @@ export class SegmentPainter {
       this.geo.setAttribute(name, a);
       this.attrs.push(a);
     };
-    mk('aSeg', this.seg, 4); mk('aRad', this.rad, 4); mk('aCol', this.col, 3); mk('aCap', this.cap, 1);
+    mk('aSeg', this.seg, 4); mk('aRad', this.rad, 4); mk('aCol', this.col, 3); mk('aPrev', this.prev, 4);
 
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
@@ -143,7 +159,7 @@ export class SegmentPainter {
     this.seg.set([s.ax, s.ay, s.bx, s.by], i * 4);
     this.rad.set([s.r0, s.r1, s.flow, (this.seed++ % 1024) * 0.618], i * 4);
     this.col.set([s.color.r, s.color.g, s.color.b], i * 3);
-    this.cap[i] = s.startCap ? 1 : 0;
+    this.prev.set([s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, 0], i * 4);
     return true;
   }
 
@@ -198,5 +214,61 @@ export class SegmentPainter {
       gl.deleteQuery(q);
     }
     if (this.queries.length > 8) this.queries.splice(0, this.queries.length - 8).forEach((q) => gl.deleteQuery(q));
+  }
+}
+
+/**
+ * Ein zusammenhängender Strich aus Segmenten. Kümmert sich um Anschlüsse (kein Doppelmalen an Gelenken, runde Verbindungen),
+ * Verweilen (Farbe sammelt sich an derselben Stelle) und die runde Endkappe.
+ */
+export class Stroke {
+  private last: { x: number; y: number; r: number } | null = null;
+  private dir = { dx: 0, dy: 0, len: 0 };
+  private moved = false;
+  private lastFlow = 0;
+  private still = 0;
+
+  /**
+   * dwellFrames: So viele Frames ohne Bewegung vergehen, bevor Verweilen Farbe sammelt. Bei Controllerpose 0 (jeder Frame
+   * liefert eine neue Pose). Bei Maus/Touch ca. 3, denn Zeigerereignisse kommen seltener als Frames und würden sonst Perlen malen.
+   */
+  constructor(readonly painter: SegmentPainter, public color: THREE.Color, private dwellFrames = 0) {}
+
+  get active(): boolean { return this.last !== null; }
+
+  /** Neuen Punkt anhängen (Canvas-Pixel, Radius in Pixeln, Deckkraft dieses Frames). */
+  extend(x: number, y: number, r: number, flow: number): void {
+    const l = this.last;
+    if (!l) { this.last = { x, y, r }; this.lastFlow = flow; return; } // erster Punkt: noch nichts malen
+    const dx = x - l.x, dy = y - l.y, len = Math.hypot(dx, dy);
+    this.lastFlow = flow;
+    if (len < 0.25) { // Verweilen: Farbe sammelt sich als Scheibe
+      this.still++;
+      if (this.still <= this.dwellFrames) return;
+      this.painter.add({ ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: r, r1: r, flow, color: this.color });
+      this.last = { x: l.x, y: l.y, r };
+      return;
+    }
+    this.still = 0;
+    this.painter.add({
+      ax: l.x, ay: l.y, bx: x, by: y, r0: l.r, r1: r, flow, color: this.color,
+      prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len,
+    });
+    this.dir = { dx: dx / len, dy: dy / len, len };
+    this.last = { x, y, r };
+    this.moved = true;
+  }
+
+  /** Strich beenden: runde Endkappe (bzw. ein Punkt, wenn sich der Stift nie bewegt hat). */
+  end(): void {
+    const l = this.last;
+    if (!l) return;
+    this.painter.add({
+      ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: l.r, r1: l.r, flow: this.lastFlow, color: this.color,
+      ...(this.moved ? { prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len } : {}),
+    });
+    this.last = null;
+    this.moved = false;
+    this.dir = { dx: 0, dy: 0, len: 0 };
   }
 }
