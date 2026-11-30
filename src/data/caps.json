@@ -10,7 +10,12 @@
     "rollSensitive": false,
     "flow": 20,
     "hex": "#ffca28",
-    "dripFactor": 0.2
+    "dripFactor": 0.2,
+    "sound": {
+      "freq": 5200,
+      "q": 1.4,
+      "gain": 0.5
+    }
   },
   {
     "id": "standard",
@@ -23,7 +28,12 @@
     "rollSensitive": false,
     "flow": 14,
     "hex": "#fafafa",
-    "dripFactor": 0.5
+    "dripFactor": 0.5,
+    "sound": {
+      "freq": 3600,
+      "q": 0.9,
+      "gain": 0.7
+    }
   },
   {
     "id": "fat",
@@ -36,7 +46,12 @@
     "rollSensitive": false,
     "flow": 9,
     "hex": "#ef5350",
-    "dripFactor": 1.0
+    "dripFactor": 1.0,
+    "sound": {
+      "freq": 2200,
+      "q": 0.6,
+      "gain": 1.0
+    }
   },
   {
     "id": "fan",
@@ -49,7 +64,12 @@
     "rollSensitive": true,
     "flow": 11,
     "hex": "#42a5f5",
-    "dripFactor": 0.8
+    "dripFactor": 0.8,
+    "sound": {
+      "freq": 3000,
+      "q": 0.5,
+      "gain": 0.9
+    }
   },
   {
     "id": "soft",
@@ -62,6 +82,11 @@
     "rollSensitive": false,
     "flow": 10,
     "hex": "#9ccc65",
-    "dripFactor": 0.3
+    "dripFactor": 0.3,
+    "sound": {
+      "freq": 2800,
+      "q": 0.5,
+      "gain": 0.6
+    }
   }
 ]

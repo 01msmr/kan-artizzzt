@@ -143,10 +143,11 @@ export class M1Placement implements Spike {
     }
     if (h.pressed('trigger')) {
       const ev = this.tool.trigger();
-      if (ev === 'pinA') { app.input.pulse(h, 0.4, 40); this.message = ''; }
+      if (ev === 'pinA') { app.input.pulse(h, 0.4, 40); this.message = ''; if (this.tool.a) app.sfx.once('pin', this.tool.a.point); }
       else if (ev === 'confirmed') { this.createPoster(app, this.tool.result!); app.input.pulse(h, 0.8, 90); }
       else if (ev === 'rejected') {
         app.input.pulse(h, 0.25, 30);
+        app.sfx.once('reject', tup(h.origin));
         this.message = this.tool.state === 'idle'
           ? (wallHit && wallHit.placeable === false ? `hier nicht: ${wallHit.label}` : wallHit ? 'zu schräg (keine senkrechte Wand)' : 'keine Wand getroffen')
           : REASON[preview.reason];
@@ -181,6 +182,8 @@ export class M1Placement implements Spike {
     this.onPosterCreated(app, this.poster);
     this.poster.setHandlesVisible(true);
     this.poster.slap();
+    // Klatschen der vier Klebestreifen, im Takt der Animation (je 60 ms versetzt), an der jeweiligen Ecke
+    (['topLeft', 'topRight', 'bottomLeft', 'bottomRight'] as const).forEach((c, i) => app.sfx.once('slap', corner(rect, c), { delay: 0.12 + i * 0.06, rate: 0.9 + 0.07 * i }));
     this.armed = false; // Trigger erst loslassen, sonst wird beim Bestätigen sofort gesprüht
     this.previewGroup.visible = false;
     this.pin.visible = false;
@@ -230,9 +233,9 @@ export class M1Placement implements Spike {
     // Speichern: Stick nach oben (Desktop: K)
     if (h.stickY < -0.7) { if (!this.saveLatch) { this.saveLatch = true; app.input.pulse(h, 0.3, 40); void this.save(app, 'manuell'); } } else this.saveLatch = false;
     // Undo/Redo/Leeren (nicht während des Sprühens)
-    if (h.pressed('a')) poster.paint.undo();
-    if (h.pressed('stick')) poster.paint.redo();
-    if (app.input.left.pressed('stick')) poster.paint.clear();
+    if (h.pressed('a') && poster.paint.undo()) app.sfx.once('tick', tup(h.origin));
+    if (h.pressed('stick') && poster.paint.redo()) app.sfx.once('tick', tup(h.origin));
+    if (app.input.left.pressed('stick')) { poster.paint.clear(); app.sfx.once('tick', tup(h.origin)); }
     if (!this.paintWithRightHand) return;
 
     const hit = h.valid && this.armed && h.trigger > 0.05 ? poster.intersect(o, d) : null;
@@ -268,6 +271,7 @@ export class M1Placement implements Spike {
       this.lastSaved = new Date().toLocaleTimeString('de-DE');
       app.log.log(`Gespeichert (${reason}): ${meta.name}`);
       this.message = 'gespeichert';
+      app.sfx.once('chime');
     } catch (e) {
       app.log.log('Speichern fehlgeschlagen:', String(e));
       this.message = 'Speichern fehlgeschlagen';
