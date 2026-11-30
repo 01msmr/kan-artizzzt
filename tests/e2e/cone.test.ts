@@ -177,3 +177,72 @@ describe('Kegel-Pinsel: Undo/Redo', () => {
     expect(r.same).toBe(true);
   });
 });
+
+describe('Kegel-Pinsel: flache Winkel (30°, 20°, 10° zur Wand)', () => {
+  const WALL = [30, 20, 10];          // Winkel zwischen Sprührichtung und Wand (90° = senkrecht)
+  const CONES = [3, 8, 18];           // voller Öffnungswinkel: Skinny, Standard, Fat
+  const H = 100, FLOW = 0.5;
+
+  interface Measure { max: number; argmax: number; atHit: number; lo: number; hi: number; painted: number; reach: number; top: number }
+  /** Dwell-Punkt mit der echten `coneSpec` (inkl. Reichweitenbegrenzung), gemessen in der Mittelzeile um den Treffpunkt (256). */
+  function measure(wallDeg: number, coneDeg: number): Promise<Measure> {
+    return page.evaluate(({ wallDeg, coneDeg, H, FLOW }) => {
+      const k = (window as any).__kan; const app = k.app;
+      const alpha = ((90 - wallDeg) * Math.PI) / 180;
+      const painter = new k.painter.SegmentPainter(app.renderer, 512, 512); painter.setBrush(0.1, 0);
+      const st = new k.painter.Stroke(painter, { r: 1, g: 1, b: 1 });
+      const spec = k.cone.coneSpec({ ax: Math.sin(alpha), ay: 0, h: H }, coneDeg, 1280);
+      st.extend(256, 256, 1, FLOW, 0, 1, spec); st.end(); painter.flush();
+      const buf = new Uint8Array(512 * 512 * 4); app.renderer.readRenderTargetPixels(painter.rt, 0, 0, 512, 512, buf);
+      const r: number[] = []; for (let x = 0; x < 512; x++) r.push(buf[(256 * 512 + x) * 4 + 3]);
+      let top = 0, painted = 0; for (let i = 3; i < buf.length; i += 4) { if (buf[i] > top) top = buf[i]; if (buf[i] > 0) painted++; }
+      const max = r.reduce((m, v) => Math.max(m, v), 0);
+      const thr = Math.max(2, max * 0.02);
+      return { max, argmax: r.indexOf(max) - 256, atHit: r[256], lo: r.findIndex((v) => v >= thr) - 256, hi: 511 - [...r].reverse().findIndex((v) => v >= thr) + 1 - 256, painted, reach: spec.reach, top };
+    }, { wallDeg, coneDeg, H, FLOW });
+  }
+  const geometry = (wallDeg: number, coneDeg: number) => {
+    const alpha = ((90 - wallDeg) * Math.PI) / 180, beta = (coneDeg * Math.PI) / 360, hit = H * tan(alpha);
+    return { alpha, near: H * tan(alpha - beta) - hit, far: alpha + beta >= Math.PI / 2 ? Infinity : H * tan(alpha + beta) - hit };
+  };
+
+  for (const wallDeg of WALL) for (const coneDeg of CONES) {
+    it(`${wallDeg}° zur Wand, Kegel ${coneDeg}°: Kanten, Dichte an der Achse und dichteste Stelle stimmen mit dem Modell`, async () => {
+      const m = await measure(wallDeg, coneDeg);
+      const g = geometry(wallDeg, coneDeg);
+      // Farbmenge genau an der Achse = flow · cos α (θ = 0, d = Abstand entlang der Achse, φ = α)
+      expect(Math.abs(m.atHit - Math.round(FLOW * Math.cos(g.alpha) * 255))).toBeLessThanOrEqual(1);
+      // dichteste Stelle liegt auf der nahen Seite und ist dichter als die Achse (dort ist die Wand näher an der Düse)
+      expect(m.argmax).toBeLessThan(0);
+      expect(m.max).toBeGreaterThanOrEqual(m.atHit * 1.05);
+      // nahe Kante: h·tan(α−β) (solange sie im Bild liegt)
+      if (g.near > -250) expect(Math.abs(m.lo - g.near), `nahe Kante ${m.lo} statt ${g.near.toFixed(1)}`).toBeLessThanOrEqual(2);
+      // ferne Kante: nie jenseits der Geometrie. Bei kleinen Flecken stimmt sie, bei langen reicht die Farbe unter der Schwelle nicht bis dorthin
+      if (Number.isFinite(g.far) && g.far < 256) {
+        expect(m.hi).toBeLessThanOrEqual(g.far + 2);
+        if (g.far < 120) expect(m.hi).toBeGreaterThanOrEqual(g.far * 0.9 - 3);
+      }
+      expect(m.top).toBeLessThanOrEqual(255);
+      expect(m.painted).toBeGreaterThan(10);
+    });
+  }
+
+  it('je flacher, desto länger die Spur (Fläche wächst), und bei 10° mit dickem Kegel greift die 60-cm-Grenze', async () => {
+    for (const coneDeg of CONES) {
+      const painted = [];
+      for (const wallDeg of WALL) painted.push((await measure(wallDeg, coneDeg)).painted);
+      expect(painted[1], `Kegel ${coneDeg}°: ${painted}`).toBeGreaterThan(painted[0]);       // 20° länger als 30°
+      expect(painted[2]).toBeGreaterThan(painted[1]);                                          // 10° länger als 20°
+    }
+    const worst = await measure(10, 18);                                                       // α + β = 89°: nach der Geometrie fast unendlich lang
+    expect(worst.reach).toBe(0.6 * 1280);                                                      // gekappt (60 cm)
+    expect(worst.top).toBeLessThanOrEqual(255);
+  });
+
+  it('Farbe an der Achse nimmt mit flacherem Winkel ab (cos α), die Farbmenge bleibt endlich', async () => {
+    const at = [];
+    for (const wallDeg of [90, ...WALL]) at.push((await measure(wallDeg, 8)).atHit);
+    expect(at[0]).toBeGreaterThan(at[1]); expect(at[1]).toBeGreaterThan(at[2]); expect(at[2]).toBeGreaterThan(at[3]);
+    expect(at[0]).toBeLessThanOrEqual(128);
+  });
+});

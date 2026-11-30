@@ -267,3 +267,40 @@ describe('M1 geneigte Dose: schräge Schnittebene des Sprühkegels (simulierte Q
     expect(errors).toEqual([]);
   });
 });
+
+describe('M1 flache Winkel mit dem Controller (30°, 20°, 10° zur Wand)', () => {
+  for (const wallDeg of [30, 20, 10]) {
+    it(`${wallDeg}° zur Wand: nahe Kante nach Formel, dichteste Stelle auf der nahen Seite, ferne Seite läuft aus`, async () => {
+      const { page, errors } = await openSpike(env, 'm1', { mode: 'VR' });
+      await frames(page, 5);
+      await aim(page, [-0.5, 1.8, -4.5]); await press(page, 'trigger');
+      await aim(page, [0.5, 1.0, -4.5]); await press(page, 'trigger');
+      expect((await state(page)).toolState).toBe('done');
+
+      const alpha = ((90 - wallDeg) * Math.PI) / 180, beta = (8 * Math.PI) / 360;
+      const hM = 0.2;                                                                    // Düsenhöhe über der Wand
+      const from: V = [-hM * Math.tan(alpha), 1.4, -4.5 + hM];                            // von links, Strahl trifft die Postermitte
+      await page.evaluate(() => (window as any).__kan.spike.poster.paint.clear());
+      await frames(page, 2);
+      await aimController(page, 'right', from, [0, 1.4, -4.5]); await frames(page, 3);
+      await trigger(page, 'right', 1); await frames(page, 10); await trigger(page, 'right', 0); await frames(page, 3);
+      const m = await page.evaluate(() => {
+        const k = (window as any).__kan; const p = k.spike.poster.painter;
+        const buf = new Uint8Array(p.width * p.height * 4);
+        k.app.renderer.readRenderTargetPixels(p.rt, 0, 0, p.width, p.height, buf);
+        const y = Math.round(p.height / 2);
+        const r: number[] = []; for (let x = 0; x < p.width; x++) r.push(buf[(y * p.width + x) * 4 + 3]);
+        const max = r.reduce((a, v) => Math.max(a, v), 0);
+        return { lo: r.findIndex((v) => v >= max * 0.03), hi: r.length - 1 - [...r].reverse().findIndex((v) => v >= max * 0.03) + 1, argmax: r.indexOf(max), cx: p.width / 2, max, pxPerM: k.spike.poster.pxPerM as number };
+      });
+      const h = hM * m.pxPerM, hit = h * Math.tan(alpha);
+      const half = h * Math.tan(alpha - 0.7 * beta) - hit, full = h * Math.tan(alpha - beta) - hit;
+      expect(m.max).toBeGreaterThan(10);
+      expect(m.lo - m.cx).toBeGreaterThanOrEqual(full - 6);                               // nahe Kante zwischen voller und 50-%-Kegelkante
+      expect(m.lo - m.cx).toBeLessThanOrEqual(half + 6);
+      expect(m.argmax).toBeLessThan(m.cx);                                                // dichteste Stelle auf der nahen Seite
+      expect(m.hi - m.cx).toBeGreaterThan(0);                                             // ferne Seite hat Farbe, jenseits der Achse
+      expect(errors).toEqual([]);
+    });
+  }
+});
