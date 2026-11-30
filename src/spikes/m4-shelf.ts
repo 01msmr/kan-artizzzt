@@ -11,6 +11,7 @@ import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
 import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
+import { ARC_AZIMUTH_DEG, arcFrame } from '../walls/boundsWalls';
 import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
 import { nextStencil, STENCILS, stencilAt, stencilExtent, type StencilDef, type StencilMask } from '../core/stencils';
 import { disposeStencilMesh, makeStencilMesh, setStencilTint, TINT_NORMAL, TINT_READY } from '../shelf/stencilView';
@@ -607,26 +608,36 @@ export class M4Shelf extends M1Placement {
 
   private buildShelf(poster: PlacedPoster): void {
     const r = poster.rect;
-    // Regalmitte rechts neben dem Poster, gleiche Wandebene, feste Höhe
-    const shelfWidth = 6 * 0.12 + 0.1;
-    const along = r.width / 2 + SHELF_GAP + shelfWidth / 2;
-    const base = [0, 1, 2].map((i) => r.center[i] + r.right[i] * along + r.normal[i] * 0.003) as unknown as Vec3;
-    const origin: Vec3 = [base[0], SHELF_BOTTOM_Y, base[2]];
+    // Frames von Regal und Marker-Wand: neben dem Poster auf der Wand, in der Luftwand (Stationary) im Bogen um den Nutzer (Armreichweite)
+    let shelfFrame: { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 };
+    let wallFrame: { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 };
+    if (this.wallSource === 'air' && this.airWallPlane) {
+      const radius = Math.hypot(r.center[0] - this.airCenter[0], r.center[2] - this.airCenter[1]);
+      const sf = arcFrame(this.airCenter, this.airFwd, radius, ARC_AZIMUTH_DEG), mf = arcFrame(this.airCenter, this.airFwd, radius, -ARC_AZIMUTH_DEG);
+      shelfFrame = { origin: [sf.origin[0], SHELF_BOTTOM_Y, sf.origin[2]], right: sf.right, up: [0, 1, 0], normal: sf.normal };
+      wallFrame = { origin: [mf.origin[0], WALL_ORIGIN_Y, mf.origin[2]], right: mf.right, up: [0, 1, 0], normal: mf.normal };
+    } else {
+      const shelfWidth = 6 * 0.12 + 0.1;
+      const along = r.width / 2 + SHELF_GAP + shelfWidth / 2;
+      const base = [0, 1, 2].map((i) => r.center[i] + r.right[i] * along + r.normal[i] * 0.003) as unknown as Vec3;
+      shelfFrame = { origin: [base[0], SHELF_BOTTOM_Y, base[2]], right: r.right, up: [0, 1, 0], normal: r.normal };
+      const wAlong = -(r.width / 2 + SHELF_GAP + 0.2);
+      const wBase = [0, 1, 2].map((i) => r.center[i] + r.right[i] * wAlong + r.normal[i] * 0.003) as unknown as Vec3;
+      wallFrame = { origin: [wBase[0], WALL_ORIGIN_Y, wBase[2]], right: r.right, up: [0, 1, 0], normal: r.normal };
+    }
     this.shelf = new WallShelf({
       colorIds: palette.map((p) => p.id),
       replenish: !this.scarcity, stockPerColor: 2, respawnSec: 1.5,
       binPos: [0, 0.3 - SHELF_BOTTOM_Y, 0.3], binRadius: 0.35,       // großer Eimer am Boden unter dem Regal
     });
     this.view?.dispose();
-    this.view = new ShelfView(this.shelf, { origin, right: r.right, up: [0, 1, 0], normal: r.normal });
+    this.view = new ShelfView(this.shelf, shelfFrame);
     this.sceneRef.add(this.view.group);
 
-    // Marker-Wand links vom Poster, darunter die Mappe
-    const wAlong = -(r.width / 2 + SHELF_GAP + 0.2);
-    const wBase = [0, 1, 2].map((i) => r.center[i] + r.right[i] * wAlong + r.normal[i] * 0.003) as unknown as Vec3;
+    // Marker-Wand (links vom Poster bzw. links im Bogen), darunter die Mappe
     this.markerWall = new MarkerWall(FIELDS, SCALES);
     this.wallView?.dispose();
-    this.wallView = new MarkerWallView(this.markerWall, { origin: [wBase[0], WALL_ORIGIN_Y, wBase[2]], right: r.right, up: [0, 1, 0], normal: r.normal }, [0, -0.58, 0]);
+    this.wallView = new MarkerWallView(this.markerWall, wallFrame, [0, -0.58, 0]);
     this.sceneRef.add(this.wallView.group);
   }
 

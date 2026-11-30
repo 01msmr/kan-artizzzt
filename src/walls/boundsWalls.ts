@@ -133,4 +133,42 @@ export function wallFromTouches(points: readonly Vec3[], head: Vec3, id = 'touch
 
 /** Punkt der Wandebene unter einem Weltpunkt (Projektion), z. B. für Anzeigen. */
 export const projectOnWall = (wall: PlaneData, pt: Vec3): Vec3 => sub(pt, scale(wall.y, dot(sub(pt, wall.origin), wall.y)));
-void add; void cross;
+
+/** Entfernungen der Luftwand (Stationary): Armreichweite. */
+export const AIR_DIST_MIN = 0.4;
+export const AIR_DIST_MAX = 0.9;
+export const AIR_DIST_DEFAULT = 0.7;
+/** Azimut von Regal und Marker-Wand im Bogen um den Nutzer (Grad von der Blickrichtung zur Wand). */
+export const ARC_AZIMUTH_DEG = 55;
+
+/**
+ * Luftwand für den Stationary-Modus: senkrechte Ebene quer zur Blickrichtung `fwd` (nur die Horizontalkomponente zählt) im Abstand `dist`
+ * (auf Armreichweite begrenzt), 3 m breit, Normale zum Nutzer. Es gibt nichts zum Anfassen, die Wand liegt in der Luft.
+ */
+export function airWall(head: Vec3, fwd: Vec3, dist = AIR_DIST_DEFAULT, halfW = 1.5, id = 'air'): PlaneData {
+  const f = normalize([fwd[0], 0, fwd[2]]);
+  const d = Math.min(AIR_DIST_MAX, Math.max(AIR_DIST_MIN, dist));
+  const center: Vec3 = [head[0] + f[0] * d, ROOM_HEIGHT / 2, head[2] + f[2] * d];
+  return rectPlane(id, 'wall', true, center, [-f[0], 0, -f[2]], [-f[2], 0, f[0]], halfW, ROOM_HEIGHT / 2);
+}
+
+/** Drehung eines horizontalen Vektors um die Hochachse (positiv = gegen den Uhrzeigersinn von oben). */
+export const rotateY = (v: Vec3, deg: number): Vec3 => {
+  const t = (deg * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+  return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
+};
+
+/**
+ * Bogen-Layout um den Standort `center` (x, z): Das Objekt steht im Abstand `radius` in einer um `azimuthDeg` gedrehten Richtung
+ * (positiv = nach rechts, von oben gesehen im Uhrzeigersinn) zur Blickrichtung `fwd` und schaut zum Nutzer.
+ * Rückgabe: Ursprung auf dem Boden, rechts-Achse und Normale (zum Nutzer), wie `ShelfFrame`.
+ */
+export function arcFrame(center: readonly [number, number], fwd: Vec3, radius: number, azimuthDeg: number): { origin: Vec3; right: Vec3; normal: Vec3 } {
+  const f = normalize([fwd[0], 0, fwd[2]]);
+  const dir = rotateY(f, -azimuthDeg);
+  const origin: Vec3 = [center[0] + dir[0] * radius, 0, center[1] + dir[2] * radius];
+  const normal: Vec3 = [-dir[0], 0, -dir[2]];
+  const right = normalize(cross([0, 1, 0], normal));
+  return { origin, right, normal };
+}
+void add;
