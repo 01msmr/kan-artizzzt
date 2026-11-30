@@ -46,12 +46,11 @@ const NOZZLE_OFFSET = CAN_TOP;   // Oberkante des Sprühkopfs über dem Dosenmit
 /** Lage der Düsenöffnung im Koordinatensystem des Controller-Strahls (x rechts, y oben, −z nach vorn): hinter und unter der Strahlspitze, dort, wo der Trigger-Finger auf dem Sprühkopf liegt. Auf der Quest abzustimmen. */
 const CAN_NOZZLE_OFFSET: [number, number, number] = [0, -0.035, 0.05];
 /**
- * Neigung der Dose zum Controller (Grad). Der Trigger wird nach hinten (Strahlsystem +z, etwas −y) gezogen. Damit das wie „senkrecht von oben auf den
- * Sprühknopf drücken“ wirkt, liegt die Dosenachse entgegen dieser Zugrichtung: Die Dose kippt mit dem Kopf nach vorn, die Düse blickt (90 − Wert)° unter
- * die Strahlachse. 90 = alte Ausrichtung (Dose steht auf Controller-Oben, Zug quer zur Achse), 0 = Achse genau entgegen dem Zug. Auf der Quest abzustimmen.
+ * Dose in der Hand: Der lange Teil des Controllers (Griff) ist die Zylinderachse der Dose, der Sprühknopf liegt am vorderen Ende, der Zeigefinger
+ * auf dem Trigger drückt entlang der Achse darauf. Die Düse sprüht seitlich, dorthin, wo der Zeigefinger zeigt: rechte Hand nach links, linke nach rechts.
+ * Winkel der Griffachse über der Strahlachse (Controller-Zielstrahl, −z), in Grad. 0 = Achse genau entlang des Strahls. Auf der Quest abzustimmen.
  */
-const CAN_PRESS_TILT_DEG = 60;
-const AXIS_X = new THREE.Vector3(1, 0, 0);
+const CAN_AXIS_TILT_DEG = 30;
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
@@ -129,8 +128,11 @@ export class M4Shelf extends M1Placement {
   /** Schablonen (D29): Auswahl der freien Hand (Index in STENCILS, STENCILS.length = keine), angeheftete auf dem Poster. */
   /** Düsenöffnung im Strahl-Koordinatensystem (siehe CAN_NOZZLE_OFFSET). Tests setzen sie auf 0. */
   canNozzleOffset: [number, number, number] = [...CAN_NOZZLE_OFFSET];
-  canPressTiltDeg = CAN_PRESS_TILT_DEG;
-  private readonly tmpTilt = new THREE.Quaternion();
+  canAxisTiltDeg = CAN_AXIS_TILT_DEG;
+  /** 'side': Düse seitlich zur Griffachse (echte Dose). 'ray': alte Ausrichtung, Düse entlang des Zielstrahls (Tests). */
+  canAimMode: 'side' | 'ray' = 'side';
+  private readonly tmpBasis = new THREE.Matrix4();
+  private readonly tmpQ = new THREE.Quaternion();
   stencilIdx = STENCILS.length;
   pinned: Pinned[] = [];
   /** Trigger wurde in der Luft gedrückt: Marker statt Schablone, bis der Trigger losgelassen wird. */
@@ -819,8 +821,13 @@ export class M4Shelf extends M1Placement {
       // Dose wie in echt in der Hand: Achse = Controller-Oben, Düse nach vorn, der Sprühkopf sitzt am Trigger (Offset im Strahlsystem).
       // Der Strahl beginnt an der Düsenöffnung und geht entlang der Düse (nach vorn, wie der Controller zeigt).
       const rq = h.rayQuat;
-      // Dose um die Controller-x-Achse kippen: Achse entgegen der Trigger-Zugrichtung, die Düse (−z der Dose) folgt mit.
-      const q = this.tmpTilt.setFromAxisAngle(AXIS_X, -THREE.MathUtils.degToRad(90 - this.canPressTiltDeg)).premultiply(rq);
+      let q = rq;
+      if (this.canAimMode === 'side') {
+        // Dosenbasis im Strahlsystem: y' = Griffachse (vorn/oben), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
+        const t = THREE.MathUtils.degToRad(this.canAxisTiltDeg), sd = side === 'right' ? -1 : 1;   // rechte Hand sprüht nach links (−x)
+        const y = new THREE.Vector3(0, Math.sin(t), -Math.cos(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
+        q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(rq);
+      }
       held.ndir.set(0, 0, -1).applyQuaternion(q);
       held.noz.set(this.canNozzleOffset[0], this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(rq).add(h.origin);
       held.mesh.quaternion.copy(q);

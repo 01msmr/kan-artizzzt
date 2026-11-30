@@ -49,7 +49,7 @@ export async function openSpike(env: Env, spike: string, opts: { environment?: s
   // VR ohne erkannte Wand: sofort der virtuelle Raum (auf dem Gerät wartet der Spike einige Sekunden auf die Raumerkennung)
   await page.evaluate(() => { const s = (window as any).__kan.spike; if (s && 'noWallTimeoutS' in s) s.noWallTimeoutS = 0; });
   // Tests zielen mit der Controller-Position: die Düse sitzt dort (Offset 0). Der echte Versatz (Trigger-Position) wird eigens getestet.
-  await page.evaluate(() => { const s = (window as any).__kan.spike; if (s && s.canNozzleOffset) s.canNozzleOffset = [0, 0, 0]; if (s && 'canPressTiltDeg' in s) s.canPressTiltDeg = 90; });
+  await page.evaluate(() => { const s = (window as any).__kan.spike; if (s && s.canNozzleOffset) s.canNozzleOffset = [0, 0, 0]; if (s && 'canAimMode' in s) s.canAimMode = 'ray'; });
   return { page, errors };
 }
 
