@@ -97,23 +97,21 @@ describe('M4 Wandregal', () => {
     expect(await page.evaluate(() => !!(window as any).__kan.spike.shelf.slot('can-yellow').can)).toBe(true);
   });
 
-  it('Beide Hände: links blau, rechts rot, beide sprühen unabhängig', async () => {
+  it('Eine Dose zur Zeit: Greift die andere Hand eine Dose, geht die erste zurück ins Regal; die neue sprüht', async () => {
     const { page } = await setupShelf(env);
     await grab(page, 'right', 'can-red');
-    await grab(page, 'left', 'can-blue');
     expect((await heldInfo(page, 'right'))!.color).toBe('red');
+    await grab(page, 'left', 'can-blue');
+    expect(await heldInfo(page, 'right')).toBeNull();                      // rote Dose zurück ins Regal
     expect((await heldInfo(page, 'left'))!.color).toBe('blue');
-    await page.evaluate(() => { const s = (window as any).__kan.spike; s.held.right.can.shaken = 1; s.held.left.can.shaken = 1; });
-    await moveTo(page, 'right', [0.3, 1.2, -4.2], [0.3, 1.2, -4.5]);
+    const back = await page.evaluate(() => { const sh = (window as any).__kan.spike.shelf; return sh.slot('can-red').can != null; });
+    expect(back).toBe(true);
+    await page.evaluate(() => { (window as any).__kan.spike.held.left.can.shaken = 1; });
     await moveTo(page, 'left', [-0.3, 1.6, -4.2], [-0.3, 1.6, -4.5]);
-    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1);
-    await trigger(page, 'right', 1); await trigger(page, 'left', 1); await frames(page, 10);
-    await trigger(page, 'right', 0); await trigger(page, 'left', 0); await frames(page, 3);
-    const r = await alphaAt(page, 0.8, 0.25), b = await alphaAt(page, 0.2, 0.75);
-    expect(r.a).toBeGreaterThan(30); expect(r.r).toBeGreaterThan(r.g * 2);
+    await trigger(page, 'left', 1); await frames(page, 10); await trigger(page, 'left', 0); await frames(page, 3);
+    const b = await alphaAt(page, 0.2, 0.75);
     expect(b.a).toBeGreaterThan(30); expect(b.r + b.g).toBeLessThan(b.a);
-    const both = await page.evaluate(() => { const s = (window as any).__kan.spike; return [s.held.left.can.volumeMl, s.held.right.can.volumeMl]; });
-    expect(both[0]).toBeLessThan(400); expect(both[1]).toBeLessThan(400);
+    expect((await page.evaluate(() => (window as any).__kan.spike.held.left.can.volumeMl))).toBeLessThan(400);
   });
 
   it('Schütteln mischt die Dose (Erkennung im echten Frame-Loop)', async () => {

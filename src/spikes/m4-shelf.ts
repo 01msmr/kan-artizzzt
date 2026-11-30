@@ -57,8 +57,10 @@ const WALL_ORIGIN_Y = 1.55;      // Höhe der Marker-Felder
 const MARKER_REACH = 0.10;       // Länge des Markers vor dem Controller (Spitze)
 const MARKER_DRAW_DIST = 0.03;   // gezeichnet wird nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist
 const TEAR_REACH = 0.12;         // Poster greifen: Hand höchstens so weit vor dem Papier
-const TEAR_MIN_DIST = 0.12;      // weniger weit abgezogen: schnappt zurück an die Wand
 const DESKTOP_TEAR_OFF = 0.3;    // Desktop: abgezogenes Poster schwebt so weit vor der Wand
+const TAP_DIST = 0.05;           // Controller-Spitzen näher als 5 cm = Berührung
+const TAP_SPEED = 0.3;           // ... mit mindestens 0,3 m/s Annäherung (sonst nur Vorbeiführen)
+const TAP_WINDOW_S = 1.2;        // zwei Tipps in dieser Zeit = Zerknüllen
 const LEAVE_S = 0.5;             // Dauer von Zerknüllen / In-die-Mappe-Schieben
 const FIELDS: FieldDef[] = [
   { id: 'save', label: 'Speichern', x: -0.11, y: 0, size: 0.08, threshold: 0.8 },   // wichtig: erst bei 80 % Füllung
@@ -122,6 +124,7 @@ export class M4Shelf extends M1Placement {
   private stencilMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
   private stencilLatch: Record<Side, boolean> = { left: false, right: false };
   private lastHandPos: Record<Side, Vec3 | null> = { left: null, right: null };
+  private tap = { count: 0, first: 0, near: false, prevD: 1, clock: 0 };
   private handSpeed: Record<Side, number> = { left: 0, right: 0 };
 
   private hover: Record<Side, string | null> = { left: null, right: null };
@@ -217,16 +220,17 @@ export class M4Shelf extends M1Placement {
         const hot = this.wallView && p ? distance(p, this.wallView.toWorld(this.wallView.mappeLocal)) <= this.wallView.mappeRadius : false;
         this.wallView?.setMappeHot(hot);
       }
+      // Zerknüllen: mit dem anderen Controller zweimal gegen den haltenden tippen
+      if (xr && this.detectDoubleTap(app, dt, T.side)) { this.wallView?.setMappeHot(false); this.startLeaving(app, 'crumple'); return; }
       if (!h.held('squeeze')) {
         this.wallView?.setMappeHot(false);
         const pos = p ?? T.grab;
         const onMappe = this.wallView ? distance(pos, this.wallView.toWorld(this.wallView.mappeLocal)) <= this.wallView.mappeRadius : false;
-        const away = T.delta[0] * n[0] + T.delta[1] * n[1] + T.delta[2] * n[2];
         if (onMappe) this.startLeaving(app, 'mappe');
-        else if (xr && away < TEAR_MIN_DIST) {         // kaum abgezogen: zurück an die Wand
+        else if (xr) {                                   // XR: woanders loslassen = zurück an die Wand (zerknüllt wird mit dem Doppeltipp)
           poster.group.matrix.copy(T.m0); poster.group.matrixWorldNeedsUpdate = true; this.torn = null;
           app.sfx.once('slap', poster.rect.center);
-        } else this.startLeaving(app, 'crumple');
+        } else this.startLeaving(app, 'crumple');        // Desktop/iPad: ohne Controller direkt zerknüllen
       }
       return;
     }
@@ -245,11 +249,36 @@ export class M4Shelf extends M1Placement {
       if (poster.cornerNear(p, 0.1)) continue;
       if (this.pinnedAt(p, xr)) continue;                          // Grip auf einer angehefteten Schablone nimmt sie ab, nicht das Poster
       this.endPaintHands();
+      const la = this.hand(app, 'left'), ra = this.hand(app, 'right');
+      const d0 = la.valid && ra.valid ? Math.hypot(la.origin.x - ra.origin.x, la.origin.y - ra.origin.y, la.origin.z - ra.origin.z) : 1;
+      this.tap = { count: 0, first: 0, near: d0 < TAP_DIST, prevD: d0, clock: 0 };    // wer beim Greifen schon nahe ist, tippt nicht
       this.torn = { side, grab: p, m0: poster.group.matrix.clone(), delta: [0, 0, 0] };
       app.input.pulse(h, 0.5, 40);
       app.sfx.once('slap', p);
       break;
     }
+  }
+
+  /** Zwei Tipps der Controller-Spitzen innerhalb von TAP_WINDOW_S: true im Frame des zweiten Tipps. */
+  private detectDoubleTap(app: App, dt: number, holder: Side): boolean {
+    const t = this.tap;
+    t.clock += dt;
+    const a = this.hand(app, 'left'), b = this.hand(app, 'right');
+    if (!a.valid || !b.valid) { t.near = false; return false; }
+    const d = Math.hypot(a.origin.x - b.origin.x, a.origin.y - b.origin.y, a.origin.z - b.origin.z);
+    const speed = (t.prevD - d) / Math.max(dt, 1 / 240);          // Annäherung (m/s), positiv = aufeinander zu
+    const near = d < TAP_DIST;
+    let tapped = false;
+    if (near && !t.near && speed > TAP_SPEED) {
+      if (t.count === 0 || t.clock - t.first > TAP_WINDOW_S) { t.count = 1; t.first = t.clock; } else t.count++;
+      tapped = true;
+      app.input.pulse(a, 0.5, 30); app.input.pulse(b, 0.5, 30);
+      app.sfx.once('tick', [(a.origin.x + b.origin.x) / 2, (a.origin.y + b.origin.y) / 2, (a.origin.z + b.origin.z) / 2]);
+    }
+    t.near = near; t.prevD = d;
+    void holder;
+    if (tapped && t.count >= 2) { t.count = 0; return true; }
+    return false;
   }
 
   private endPaintHands(): void { for (const s of ['left', 'right'] as Side[]) this.poster?.paint.end(s); }
@@ -389,11 +418,19 @@ export class M4Shelf extends M1Placement {
     app.input.pulse(this.hand(app, other), 0.3, 40);
   }
 
+  /** Punkt der freien Hand für Schablonen: XR die Controller-Spitze (die drückt man an die Wand), Desktop der Zeigerpunkt in der Posterebene. */
+  private stencilPoint(app: App, side: Side): Vec3 | null {
+    const h = this.hand(app, side);
+    if (!h.valid || !this.poster) return null;
+    if (app.renderer.xr.isPresenting) return tup(h.origin);
+    return this.poster.planePoint(tup(h.origin), tup(h.dir));
+  }
+
   /** Lage der gehaltenen Schablone der freien Hand relativ zum Poster (Maske in Canvas-Pixeln, Weltposition der Platte). */
   private stencilPose(app: App, side: Side): { mask: StencilMask; world: Vec3; dz: number; inside: boolean; angle: number } | null {
     const poster = this.poster, def = stencilAt(this.stencilIdx), h = this.hand(app, side);
     if (!poster || !def || !h.valid) return null;
-    const P = this.posterHandPoint(app, side);
+    const P = this.stencilPoint(app, side);
     if (!P) return null;
     const r = poster.rect, xr = app.renderer.xr.isPresenting;
     const uv = toUV(r, P);
@@ -508,7 +545,7 @@ export class M4Shelf extends M1Placement {
       if (!this.stencilLatch[side]) { this.stencilLatch[side] = true; this.cycleStencil(app, h.stickX > 0 ? 1 : -1, side); }
     } else this.stencilLatch[side] = false;
 
-    const P = this.posterHandPoint(app, side);
+    const P = this.stencilPoint(app, side);
     if (P) {
       const last = this.lastHandPos[side];
       this.handSpeed[side] = last ? Math.hypot(P[0] - last[0], P[1] - last[1], P[2] - last[2]) / Math.max(dt, 1 / 240) : 0;

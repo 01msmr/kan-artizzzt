@@ -87,26 +87,39 @@ describe('Marker-Wand', () => {
     expect((await alphaAt(page, 0.5, 0.5)).a).toBe(0);
   });
 
-  it('Poster abziehen: kaum abgezogen schnappt es zurück, weit abgezogen wird es zerknüllt (Autosave bei Bemalung)', async () => {
+  it('Poster abziehen: loslassen in der Luft schnappt zurück; Doppeltipp der Controller zerknüllt (Autosave bei Bemalung)', async () => {
     const { page, errors } = await setup(env, 'm4');
     await frames(page, 3);
     const grip = async (z: number) => { await aimController(page, 'right', [0.1, 1.3, z], [0.1, 1.3, -5]); await frames(page, 3); };
-    // greifen
+    const tipp = async () => {                         // linker Controller: von weit weg schnell an die Spitze des rechten, wieder weg
+      await aimController(page, 'left', [0.6, 1.3, -3.9], [0.6, 1.3, -5]); await frames(page, 2);
+      await aimController(page, 'left', [0.14, 1.3, -3.9], [0.14, 1.3, -5]); await frames(page, 2);
+    };
+    // Tippen ohne gehaltenes Poster passiert nichts
+    await tipp(); await tipp();
+    expect(await spike<boolean>(page, '!s.torn && !s.leaving && !!s.poster')).toBe(true);
+    await aimController(page, 'left', [0.6, 1.3, -3.9], [0.6, 1.3, -5]); await frames(page, 2);      // linke Hand wieder weg (Annäherung zählt in jede Richtung)
+    // greifen, 5 cm abziehen und loslassen: zurück an die Wand
     await grip(-4.45);
     await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
     expect(await spike<boolean>(page, '!!s.torn')).toBe(true);
-    // 5 cm abziehen und loslassen: zurück an die Wand
     await grip(-4.4);
     await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
     expect(await spike<boolean>(page, '!s.torn && !s.leaving && !!s.poster')).toBe(true);
-    // nochmal greifen, weit abziehen: Poster folgt der Hand
+    // weit abziehen: Poster folgt der Hand; in der Luft loslassen = ebenfalls zurück (nicht zerknüllen)
     await grip(-4.45);
     await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
     await grip(-3.9);
-    const dz = await spike<number>(page, 's.poster.group.matrix.elements[14]');
-    expect(dz).toBeGreaterThan(-4.2);                                       // Papier ist mit der Hand nach vorn gekommen
-    // beim Abziehen sprüht nichts: Trigger drücken verändert die Bemalung nicht
-    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 2);
+    expect(await spike<number>(page, 's.poster.group.matrix.elements[14]')).toBeGreaterThan(-4.2);   // Papier ist mit der Hand nach vorn gekommen
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+    expect(await spike<boolean>(page, '!s.torn && !s.leaving && !!s.poster')).toBe(true);
+    // wieder greifen, abziehen: ein Tipp reicht nicht, der zweite zerknüllt
+    await grip(-4.45);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
+    await grip(-3.9);
+    await tipp();
+    expect(await spike<string | null>(page, 's.leaving ? s.leaving.kind : null')).toBeNull();
+    await tipp();
     expect(await spike<string | null>(page, 's.leaving ? s.leaving.kind : null')).toBe('crumple');
     await page.waitForFunction(() => (window as any).__kan.spike.poster == null, null, { timeout: 20000 });
     expect(await spike<boolean>(page, '!s.wallView && !s.torn && !s.leaving')).toBe(true);
