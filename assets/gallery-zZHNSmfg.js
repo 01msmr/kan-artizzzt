@@ -1,4 +1,4 @@
-import{I as p,J as m,K as u,N as y}from"./index-BXiruuJr.js";const g=`
+import{I as p,J as m,K as u,N as y}from"./index-DDRZkUMP.js";const g=`
 #gallery h2 { margin: 0 0 4px; }
 #gallery .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; max-width: 1100px; }
 #gallery .card { background: #1c232b; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
