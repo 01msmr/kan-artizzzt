@@ -4,18 +4,20 @@ const VERT = /* glsl */ `
 attribute vec4 aSeg;   // Start(x,y), Ende(x,y) in Canvas-Pixeln
 attribute vec4 aRad;   // r0, r1, flow, seed
 attribute vec3 aCol;
+attribute vec2 aShape; // Drehwinkel (rad) und Seitenverhältnis des Flecks (1 = rund, Fan > 1)
 attribute vec4 aPrev;  // Anschluss: Richtung (x,y) und Länge (z) des vorherigen Segments im selben Strich, z = 0: kein Anschluss
 uniform vec2 uSize;
 flat varying vec4 vSeg;
 flat varying vec4 vRad;
 flat varying vec3 vCol;
 flat varying vec4 vPrev;
+flat varying vec2 vShape;
 void main() {
-  float rmax = max(aRad.x, aRad.y) + 1.5;
+  float rmax = (max(aRad.x, aRad.y) + 1.5) * max(aShape.y, 1.0);
   vec2 mn = min(aSeg.xy, aSeg.zw) - rmax;
   vec2 mx = max(aSeg.xy, aSeg.zw) + rmax;
   vec2 px = mix(mn, mx, position.xy * 0.5 + 0.5);
-  vSeg = aSeg; vRad = aRad; vCol = aCol; vPrev = aPrev;
+  vSeg = aSeg; vRad = aRad; vCol = aCol; vPrev = aPrev; vShape = aShape;
   gl_Position = vec4(px / uSize * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
@@ -27,6 +29,13 @@ flat varying vec4 vSeg;
 flat varying vec4 vRad;
 flat varying vec3 vCol;
 flat varying vec4 vPrev;
+flat varying vec2 vShape;
+// Ellipse -> Kreis: drehen und entlang der Hauptachse stauchen. Affine Abbildungen erhalten Minkowski-Summen: ein über den
+// Strich gezogener elliptischer Fleck ist im transformierten Raum ein gewöhnlicher Kapsel-Strich (alle Verbindungsregeln gelten dort).
+vec2 T(vec2 v) {
+  float c = cos(vShape.x), s = sin(vShape.x);
+  return vec2((c * v.x + s * v.y) / vShape.y, -s * v.x + c * v.y);
+}
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -36,9 +45,9 @@ void main() {
   // gl_FragCoord statt interpolierter Position: exakte Pixelmitte. Sonst entscheiden zwei Segmente an ihrer gemeinsamen
   // Grenze wegen Interpolationsfehlern (~0,004 px) unterschiedlich (Lücken oder Doppelpixel).
   vec2 px = gl_FragCoord.xy;
-  vec2 a = vSeg.xy; vec2 ab = vSeg.zw - a;
+  vec2 a = vSeg.xy; vec2 ab = T(vSeg.zw - a);
   float l2 = dot(ab, ab);
-  vec2 q = px - a;
+  vec2 q = T(px - a);
   float t = 0.0;
   bool inCap = false;
   if (l2 > 1e-4) {
@@ -51,13 +60,16 @@ void main() {
   }
   // Anschluss an das vorherige Segment: dessen Fläche ist schon gemalt, hier auslassen (jeder Pixel nur einmal).
   if (vPrev.z > 0.0) {
-    float along = dot(q, vPrev.xy);          // Position relativ zur Endebene des vorherigen Segments
-    float lat = abs(q.x * vPrev.y - q.y * vPrev.x);
+    vec2 pv = T(vPrev.xy * vPrev.z);
+    float pl = length(pv);
+    vec2 pd = pv / max(pl, 1e-6);
+    float along = dot(q, pd);                // Position relativ zur Endebene des vorherigen Segments
+    float lat = abs(q.x * pd.y - q.y * pd.x);
     // Kappe: nur jenseits der Endebene malen (der Keil der Außenseite). Dahinter liegt schon Farbe, auch wenn das
     // vorherige Segment kürzer als der Radius ist.
     if (inCap && along <= 0.0) discard;
     // Rechteck: die Überlappung auf der Innenseite des Knicks auslassen
-    if (!inCap && along <= 0.0 && along >= -vPrev.z && lat <= vRad.x) discard;
+    if (!inCap && along <= 0.0 && along >= -pl && lat <= vRad.x) discard;
   }
   float r = mix(vRad.x, vRad.y, t);
   float d = length(q - ab * t);
@@ -77,6 +89,8 @@ export interface Segment {
   color: THREE.Color;
   /** Richtung (normiert) und Länge des vorherigen Segments im selben Strich. prevLen = 0: kein Anschluss. */
   prevDx?: number; prevDy?: number; prevLen?: number;
+  /** Fan-Kopf: Drehwinkel der Hauptachse (rad, im Canvas) und Seitenverhältnis (Hauptachse/Nebenachse). Standard: rund. */
+  angle?: number; aspect?: number;
 }
 
 /**
@@ -91,7 +105,7 @@ export class SegmentPainter {
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private geo = new THREE.InstancedBufferGeometry();
-  private seg: Float32Array; private rad: Float32Array; private col: Float32Array; private prev: Float32Array;
+  private seg: Float32Array; private rad: Float32Array; private col: Float32Array; private prev: Float32Array; private shape: Float32Array;
   private attrs: THREE.InstancedBufferAttribute[] = [];
   private count = 0;
   private seed = 0;
@@ -108,6 +122,7 @@ export class SegmentPainter {
     this.rad = new Float32Array(maxSegments * 4);
     this.col = new Float32Array(maxSegments * 3);
     this.prev = new Float32Array(maxSegments * 4);
+    this.shape = new Float32Array(maxSegments * 2);
 
     const corner = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]);
     this.geo.setAttribute('position', new THREE.BufferAttribute(corner, 3));
@@ -118,7 +133,7 @@ export class SegmentPainter {
       this.geo.setAttribute(name, a);
       this.attrs.push(a);
     };
-    mk('aSeg', this.seg, 4); mk('aRad', this.rad, 4); mk('aCol', this.col, 3); mk('aPrev', this.prev, 4);
+    mk('aSeg', this.seg, 4); mk('aRad', this.rad, 4); mk('aCol', this.col, 3); mk('aPrev', this.prev, 4); mk('aShape', this.shape, 2);
 
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
@@ -166,6 +181,7 @@ export class SegmentPainter {
     this.rad.set([s.r0, s.r1, s.flow, (this.seed++ % 1024) * 0.618], i * 4);
     this.col.set([s.color.r, s.color.g, s.color.b], i * 3);
     this.prev.set([s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, 0], i * 4);
+    this.shape.set([s.angle ?? 0, Math.max(1, s.aspect ?? 1)], i * 2);
     return true;
   }
 
@@ -233,6 +249,8 @@ export class Stroke {
   private moved = false;
   private lastFlow = 0;
   private still = 0;
+  private angle = 0;
+  private aspect = 1;
 
   /**
    * dwellFrames: So viele Frames ohne Bewegung vergehen, bevor Verweilen Farbe sammelt. Bei Controllerpose 0 (jeder Frame
@@ -242,8 +260,9 @@ export class Stroke {
 
   get active(): boolean { return this.last !== null; }
 
-  /** Neuen Punkt anhängen (Canvas-Pixel, Radius in Pixeln, Deckkraft dieses Frames). */
-  extend(x: number, y: number, r: number, flow: number): void {
+  /** Neuen Punkt anhängen (Canvas-Pixel, Radius in Pixeln, Deckkraft dieses Frames, optional elliptische Form des Fans). */
+  extend(x: number, y: number, r: number, flow: number, angle = 0, aspect = 1): void {
+    this.angle = angle; this.aspect = aspect;
     const l = this.last;
     if (!l) { this.last = { x, y, r }; this.lastFlow = flow; return; } // erster Punkt: noch nichts malen
     const dx = x - l.x, dy = y - l.y, len = Math.hypot(dx, dy);
@@ -251,13 +270,13 @@ export class Stroke {
     if (len < 0.25) { // Verweilen: Farbe sammelt sich als Scheibe
       this.still++;
       if (this.still <= this.dwellFrames) return;
-      this.painter.add({ ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: r, r1: r, flow, color: this.color });
+      this.painter.add({ ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: r, r1: r, flow, color: this.color, angle, aspect });
       this.last = { x: l.x, y: l.y, r };
       return;
     }
     this.still = 0;
     this.painter.add({
-      ax: l.x, ay: l.y, bx: x, by: y, r0: l.r, r1: r, flow, color: this.color,
+      ax: l.x, ay: l.y, bx: x, by: y, r0: l.r, r1: r, flow, color: this.color, angle, aspect,
       prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len,
     });
     this.dir = { dx: dx / len, dy: dy / len, len };
@@ -270,7 +289,7 @@ export class Stroke {
     const l = this.last;
     if (!l) return;
     this.painter.add({
-      ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: l.r, r1: l.r, flow: this.lastFlow, color: this.color,
+      ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: l.r, r1: l.r, flow: this.lastFlow, color: this.color, angle: this.angle, aspect: this.aspect,
       ...(this.moved ? { prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len } : {}),
     });
     this.last = null;

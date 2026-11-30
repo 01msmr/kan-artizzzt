@@ -1,56 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
-import { aimController, frames, logText, openSpike, squeeze, startEnv, stopEnv, trigger, type Env } from './helpers';
+import { frames, logText, startEnv, stopEnv, trigger, type Env } from './helpers';
+import { alphaAt, binWorld, ctl, grab, heldInfo, moveTo, near, setup as setupShelf, slotWorld, type V } from './shelfHelpers';
 
 let env: Env;
 beforeAll(async () => { env = await startEnv(); });
 afterAll(async () => { await stopEnv(env); });
 
-type V = [number, number, number];
-type Hand = 'left' | 'right';
-const press = async (page: Page, kind: 'trigger' | 'squeeze') => {
-  const f = kind === 'trigger' ? trigger : squeeze;
-  await f(page, 'right', 1); await frames(page, 3);
-  await f(page, 'right', 0); await frames(page, 3);
-};
-const near = (a: number, b: number, tol = 0.01) => expect(Math.abs(a - b), `${a} ≈ ${b}`).toBeLessThanOrEqual(tol);
-const ctl = (page: Page, hand: Hand, fn: string, ...args: unknown[]) =>
-  page.evaluate(([h, f, a]) => (window as any).__iwer.device.controllers[h as string][f as string](...(a as unknown[])), [hand, fn, args] as const);
-
-/** Poster an die Rückwand hängen, Regal entsteht rechts daneben. */
-async function setup(): Promise<{ page: Page; errors: string[] }> {
-  const o = await openSpike(env, 'm4', { mode: 'VR' });
-  const page = o.page;
-  await frames(page, 5);
-  await aimController(page, 'right', [0, 1.4, 0], [-0.5, 1.8, -4.5]); await frames(page, 3); await press(page, 'trigger');
-  await aimController(page, 'right', [0, 1.4, 0], [0.5, 1.0, -4.5]); await frames(page, 3); await press(page, 'trigger');
-  return o;
-}
-const slotWorld = (page: Page, id: string) => page.evaluate((sid) => {
-  const s = (window as any).__kan.spike; const slot = s.shelf.slot(sid); return s.view.toWorld(slot.pos) as V;
-}, id);
-const binWorld = (page: Page) => page.evaluate(() => { const s = (window as any).__kan.spike; return s.view.toWorld(s.shelf.binPos) as V; });
-const heldInfo = (page: Page, side: Hand) => page.evaluate((sd) => {
-  const h = (window as any).__kan.spike.held[sd as string]; return h ? { color: h.can.colorId as string, ml: h.can.volumeMl as number, shaken: h.can.shaken as number, empty: h.can.empty as boolean } : null;
-}, side);
-/** Hand mit Grip an eine Position bringen (Strahl zeigt zur Wand). */
-const moveTo = async (page: Page, hand: Hand, p: V, look: V = [p[0], p[1], -4.6]) => { await aimController(page, hand, p, look); await frames(page, 3); };
-const grab = async (page: Page, hand: Hand, id: string) => {
-  const w = await slotWorld(page, id);
-  await moveTo(page, hand, w);
-  await ctl(page, hand, 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
-};
-const alphaAt = (page: Page, u: number, v: number) => page.evaluate(([uu, vv]) => {
-  const k = (window as any).__kan; const p = k.spike.poster.painter; const buf = new Uint8Array(p.width * p.height * 4);
-  k.app.renderer.readRenderTargetPixels(p.rt, 0, 0, p.width, p.height, buf);
-  const cx = Math.round(uu * p.width), cy = Math.round(vv * p.height); let a = 0, r = 0, g = 0;
-  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) { const i = ((cy + dy) * p.width + cx + dx) * 4; if (buf[i + 3] > a) { a = buf[i + 3]; r = buf[i]; g = buf[i + 1]; } }
-  return { a, r, g };
-}, [u, v] as const);
-
 describe('M4 Wandregal', () => {
   it('Regal hängt in der Wandebene rechts neben dem Poster, 12 Dosen in zwei Reihen', async () => {
-    const { page, errors } = await setup();
+    const { page, errors } = await setupShelf(env);
     const info = await page.evaluate(() => { const s = (window as any).__kan.spike; return { n: s.shelf.canSlots.length, full: s.shelf.canSlots.every((x: any) => x.can && x.can.fraction === 1) }; });
     expect(info.n).toBe(12); expect(info.full).toBe(true);
     const red = await slotWorld(page, 'can-red'), blue = await slotWorld(page, 'can-blue'), purple = await slotWorld(page, 'can-purple');
@@ -63,7 +22,7 @@ describe('M4 Wandregal', () => {
   });
 
   it('Grip an einer Dose: nehmen, Slot leer, Farbe = Dose; Loslassen am Slot rastet ein', async () => {
-    const { page } = await setup();
+    const { page } = await setupShelf(env);
     await grab(page, 'right', 'can-red');
     expect(await heldInfo(page, 'right')).toMatchObject({ color: 'red', empty: false });
     expect(await page.evaluate(() => (window as any).__kan.spike.shelf.slot('can-red').can)).toBeNull();
@@ -76,7 +35,7 @@ describe('M4 Wandregal', () => {
   });
 
   it('Sprühen mit der gehaltenen Dose malt in ihrer Farbe und verbraucht Inhalt, Wechsel = andere Dose', async () => {
-    const { page, errors } = await setup();
+    const { page, errors } = await setupShelf(env);
     await grab(page, 'right', 'can-red');
     await page.evaluate(() => { (window as any).__kan.spike.held.right.can.shaken = 1; });
     await moveTo(page, 'right', [0, 1.4, -4.2]);                       // 30 cm vor dem Poster
@@ -103,7 +62,7 @@ describe('M4 Wandregal', () => {
   });
 
   it('Leere Dose: kein Farbauftrag mehr, Anzeige LEER, in den Eimer geben', async () => {
-    const { page } = await setup();
+    const { page } = await setupShelf(env);
     await grab(page, 'right', 'can-green');
     await page.evaluate(() => { const c = (window as any).__kan.spike.held.right.can; c.volumeMl = 0.3; c.shaken = 1; });
     await moveTo(page, 'right', [0, 1.4, -4.2]);
@@ -126,7 +85,7 @@ describe('M4 Wandregal', () => {
   });
 
   it('Loslassen abseits fällt zu Boden und kommt später zurück ins Regal', async () => {
-    const { page } = await setup();
+    const { page } = await setupShelf(env);
     await grab(page, 'right', 'can-yellow');
     await moveTo(page, 'right', [0, 1.5, -2]);
     await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
@@ -139,7 +98,7 @@ describe('M4 Wandregal', () => {
   });
 
   it('Beide Hände: links blau, rechts rot, beide sprühen unabhängig', async () => {
-    const { page } = await setup();
+    const { page } = await setupShelf(env);
     await grab(page, 'right', 'can-red');
     await grab(page, 'left', 'can-blue');
     expect((await heldInfo(page, 'right'))!.color).toBe('red');
@@ -158,7 +117,7 @@ describe('M4 Wandregal', () => {
   });
 
   it('Schütteln mischt die Dose (Erkennung im echten Frame-Loop)', async () => {
-    const { page } = await setup();
+    const { page } = await setupShelf(env);
     await grab(page, 'right', 'can-purple');
     expect((await heldInfo(page, 'right'))!.shaken).toBe(0);
     const start = await slotWorld(page, 'can-purple');
@@ -184,7 +143,7 @@ describe('M4 Wandregal', () => {
   });
 
   it('Knappheit (linke Y-Taste): begrenzter Vorrat statt Nachschub', async () => {
-    const { page } = await setup();
+    const { page } = await setupShelf(env);
     await ctl(page, 'left', 'updateButtonValue', 'y-button', 1); await frames(page, 3);
     await ctl(page, 'left', 'updateButtonValue', 'y-button', 0); await frames(page, 3);
     const rep = await page.evaluate(() => (window as any).__kan.spike.shelf.replenish);

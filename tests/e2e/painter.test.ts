@@ -175,3 +175,62 @@ describe('Zeigereingabe (Touch/Maus)', () => {
     }
   });
 });
+
+describe('SegmentPainter: elliptischer Fleck (Fan-Kopf)', () => {
+  /** Strich mit Fan-Form (Winkel, Seitenverhältnis) */
+  async function alphaFan(strokes: { pts: Pt[]; angle: number; aspect: number; end?: boolean }[], probes: [number, number][]): Promise<number[]> {
+    return page.evaluate(async ({ strokes, probes, flow }) => {
+      const app = (window as any).__kan.app; const mod = (window as any).__kan.painter;
+      const painter = new mod.SegmentPainter(app.renderer, 512, 512);
+      painter.setBrush(0, 0);
+      const color = { r: 1, g: 1, b: 1 };
+      for (const sp of strokes) {
+        const st = new mod.Stroke(painter, color);
+        for (const p of sp.pts) st.extend(p.x, p.y, p.r, flow, sp.angle, sp.aspect);
+        if (sp.end) st.end();
+      }
+      painter.flush();
+      const buf = new Uint8Array(512 * 512 * 4);
+      app.renderer.readRenderTargetPixels(painter.rt, 0, 0, 512, 512, buf);
+      return probes.map(([x, y]) => buf[(Math.round(y) * 512 + Math.round(x)) * 4 + 3]);
+    }, { strokes, probes, flow: FLOW });
+  }
+  const dot = (angle: number, aspect: number): StrokeSpec & { angle: number; aspect: number } => ({ pts: [{ x: 256, y: 256, r: 6 }], angle, aspect, end: true });
+
+  it('Punkt: Hauptachse 3x so lang wie die Nebenachse, Winkel dreht die Ellipse', async () => {
+    // Winkel 0: Hauptachse waagerecht (Radius 18), Nebenachse senkrecht (Radius 6)
+    // (der Antialiasing-Rand ist entlang der Hauptachse 3x so breit: Prüfpunkte mit Abstand zum Rand)
+    const [h0, h1, v0, v1] = await alphaFan([dot(0, 3)], [[256 + 12, 256], [256 + 22, 256], [256, 256 + 4], [256, 256 + 9]]);
+    near(h0, A); near(h1, 0, 2); near(v0, A); near(v1, 0, 2);
+    // Winkel 90°: gedreht
+    const [a, b, c, d] = await alphaFan([dot(Math.PI / 2, 3)], [[256, 256 + 12], [256, 256 + 22], [256 + 4, 256], [256 + 9, 256]]);
+    near(a, A); near(b, 0, 2); near(c, A); near(d, 0, 2);
+    // Winkel 45°: Diagonale lang
+    const [e, f] = await alphaFan([dot(Math.PI / 4, 3)], [[256 + 8, 256 + 8], [256 + 11, 256 - 11]]);
+    near(e, A); near(f, 0, 2);
+  });
+
+  it('Seitenverhältnis 1 verhält sich wie der runde Fleck (Winkel egal)', async () => {
+    const [a, b] = await alphaFan([dot(1.0, 1)], [[256 + 3, 256], [256 + 9, 256]]);
+    near(a, A); near(b, 0, 2);
+  });
+
+  it('Fan-Strich: gleichmäßige Deckkraft über die Breite, auch quer und längs zur Hauptachse, ohne Nähte', async () => {
+    // Waagerechter Strich mit senkrecht stehender Hauptachse (Winkel 90°): Breite des Strichs = 3 * r = 18 px
+    const pts = line(60, 256, 440, 256, 52, 6);
+    const probes: [number, number][] = [];
+    for (let x = 100; x <= 400; x += 7.3 / 2) for (const dy of [0, -14, 14]) probes.push([x, 256 + dy]);
+    const a = await alphaFan([{ pts, angle: Math.PI / 2, aspect: 3, end: true }], probes);
+    for (const v of a) near(v, A, 4);
+    // außerhalb der Breite nichts
+    const [out] = await alphaFan([{ pts, angle: Math.PI / 2, aspect: 3, end: true }], [[250, 256 + 21]]);
+    near(out, 0, 2);
+  });
+
+  it('Fan-Strich um die Ecke: keine Doppeldeckkraft innen, keine Lücke außen', async () => {
+    const pts = [...line(100, 100, 250, 100, 15, 6), ...line(250, 100, 250, 250, 15, 6).slice(1)];
+    // Hauptachse diagonal; Prüfpunkte 3–4 px vom Eck entfernt, auf der Außenseite (unten rechts) und Innenseite (oben links)
+    const [outer, inner, mid] = await alphaFan([{ pts, angle: Math.PI / 4, aspect: 3, end: true }], [[253, 97], [247, 103], [180, 100]]);
+    near(outer, A, 4); near(inner, A, 4); near(mid, A, 4);
+  });
+});
