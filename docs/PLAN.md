@@ -74,7 +74,7 @@ Das Rechteck ist immer gravitationsausgerichtet. Min. 20 cm, Max. ca. 2 m pro Se
 | **Grip** | Dose / Cap greifen, halten, zurückstellen |
 | **Schütteln** | Controller-Beschleunigung → Rassel-Sound; ungeschüttelt spuckt die Dose anfangs |
 | **A / X** | Undo (halten = Redo) |
-| **Menü-Taste (links)** | Poster-Optionen: Neues Poster, Export, Größe, Einstellungen |
+| **Handgelenk-Menü (links, Blick + rechter Strahl)** | Poster-Optionen: Neues Poster, Speichern, Größe, Einstellungen (umgesetzt, D23) |
 | **Thumbstick** | Frei für Cap-Schnellwechsel (optionale Einstellung) |
 
 **Farbwahl nur über Dosenwechsel.** Es gibt kein Farbmenü und keine Thumbstick-Farbauswahl.

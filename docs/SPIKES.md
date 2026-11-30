@@ -90,7 +90,7 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
 - **Grip loslassen:** am Regal einrasten (angebrochene Dose in ihren Slot), im Eimer entsorgen, sonst fällt die Dose und kommt nach 3 s zurück (leer: weg).
 - **Trigger** sprüht, der Füllstand sinkt (Fenster an der Dose und Anzeige im Panel). Die Dose **schütteln** (Controller schnell auf und ab), sonst spuckt sie und deckt schwächer.
 - **Beide Hände** können je eine Dose halten, Sprühen geht pro Hand.
-- **Linke Hand:** X = Verbrauch (realistisch 1x / Spaß 0,5x / **Test 25x**: Dose in ca. 30 s leer), Y = Knappheit (begrenzter Vorrat statt Nachschub).
+- **Menü am linken Handgelenk** (siehe unten): Verbrauch (realistisch 1x / Spaß 0,5x / **Test 25x**: Dose in ca. 30 s leer) und Knappheit (begrenzter Vorrat statt Nachschub). Die frühere Belegung linkes X/Y entfällt.
 - **Köpfe (M6):** Auf dem untersten Brett liegen fünf Köpfe (Skinny, Standard, Fat, Fan, Soft). Dose in der einen Hand halten, mit der anderen Hand **Grip an einem Kopf**,
   den Kopf **an die Düse der Dose halten** (unter 3,5 cm, kurz verharren) = aufgesteckt, Haptik in beiden Händen. Woanders losgelassen verschwindet der Kopf zurück aufs Tablett.
   **Schnellwechsel:** Thumbstick links/rechts an der Hand mit der Dose schaltet durch die Köpfe (Desktop: Q/E).
@@ -118,6 +118,14 @@ Speichern/Galerie/Export (`tests/e2e/m7b.test.ts`): PNG-Rundlauf (±3 Rundung), 
 Ton (`tests/e2e/sfx.test.ts`): Klangerzeugung offline gerendert und gemessen (Pegel, Spektrum, Abklingen, Druckabhängigkeit, Kopf-Klangfarbe, leer/spuckend, Rasseln nach Füllstand, Lautstärke und Stumm) sowie die Ereignisse der Spikes aufgezeichnet (Pin, Klatscher mit Versatz, Reject, Greifen, Einrasten, Eimer, Aufprall, Aufstecken, Zischen mit Kopf- und Dosenzustand, Rasseln, Hörerposition, M-Taste).
 Kegel-Pinsel (`tests/e2e/cone.test.ts`, `src/common/cone.test.ts`, `tests/e2e/m1.test.ts`), **auch flache Winkel 30°, 20°, 10° zur Wand** für Skinny, Standard und Fat (Pixel) sowie mit dem Controller (simulierte Quest): Fleckkanten gegen die Formeln h·tan(α∓β), nahe Kante schärfer und dichter, offener Kegelschnitt, gleichmäßige Striche ohne Nähte trotz großem asymmetrischem Fleck, Undo pixelgleich, Controller-Neigung in der simulierten Quest.
 Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): pixelgleiche Wiederherstellung (Körnung, Fan, mehrere Hände), Tiefenbegrenzung mit Checkpoint, Leeren rückgängig, Drips laufen nur nach unten und werden mit ihrem Strich entfernt.
+
+## Handgelenk-Menü (M1/M4, XR)
+- Linke Hand mit dem Controller vors Gesicht heben und hinsehen: Das Menü erscheint (Blickwinkel 28° zum Einblenden, 42° zum Halten, max. 0,7 m). Wegsehen blendet es aus.
+- Bedienen mit dem **rechten Strahl + Trigger**. Solange der Strahl auf dem Menü liegt, gehört der Trigger dem Menü (kein Sprühen, kein Punkt setzen). Wird der Strahl mit gedrücktem Trigger vom Menü weggeführt, bleibt der Trigger bis zum Loslassen gesperrt.
+- **Linkes X** wechselt zwischen Menü und Log.
+- Einträge: Speichern, Neues Poster, Rückgängig, Wiederholen, Poster leeren (nur mit Poster), Seitenverhältnis; M4: Verbrauch, Knappheit; überall: Ton an/aus, Lautstärke ±10 %.
+- Desktop/iPad: dieselben Einträge als Buttons unter der Hilfe.
+- **Auf dem Quest prüfen:** Ist die Lage am Handgelenk gut lesbar? Blendet es zu früh/zu spät ein? Trifft der Strahl die kleinen ±-Felder zuverlässig? Stören sich Menü und Log-Tab? (Die alten Tastenkürzel bleiben bis zu diesem Test.)
 
 ## Ergebnisse (bitte nach jedem Lauf ausfüllen)
 

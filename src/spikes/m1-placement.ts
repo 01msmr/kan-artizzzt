@@ -7,6 +7,7 @@ import { corner, rectFromPoints, type Corner, type PosterRect, type WallHit } fr
 import type { Vec3 } from '../core/vec';
 import { hashParams } from '../common/params';
 import { PlacedPoster } from '../poster/placedPoster';
+import type { MenuItem } from '../ui/menuModel';
 import { loadRecord, restorePoster, savePoster } from '../poster/posterIO';
 import { MrWallProvider } from '../walls/mrWall';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
@@ -191,6 +192,25 @@ export class M1Placement implements Spike {
   }
 
   // ---------------- Aufgehängt: Griffe, Sprühen ----------------
+
+  menu(app: App): MenuItem[] {
+    const poster = this.poster;
+    const items: MenuItem[] = [];
+    if (poster) {
+      items.push(
+        { id: 'save', kind: 'button', label: 'Speichern', onPress: () => { void this.save(app, 'Menü'); } },
+        { id: 'new', kind: 'button', label: 'Neues Poster', onPress: () => this.removePoster(app) },
+        { id: 'undo', kind: 'button', label: 'Rückgängig', onPress: () => { poster.paint.undo(); } },
+        { id: 'redo', kind: 'button', label: 'Wiederholen', onPress: () => { poster.paint.redo(); } },
+        { id: 'clear', kind: 'button', label: 'Poster leeren', onPress: () => { poster.paint.clear(); } },
+      );
+    }
+    items.push({
+      id: 'aspect', kind: 'cycle', label: 'Seitenverhältnis', value: ASPECTS[this.aspectIdx].name,
+      onPress: () => { this.aspectIdx = (this.aspectIdx + 1) % ASPECTS.length; this.tool.setAspect(ASPECTS[this.aspectIdx].v); },
+    });
+    return items;
+  }
 
   protected removePoster(app: App): void {
     this.endStroke();

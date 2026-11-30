@@ -10,6 +10,7 @@ import { distance, type Vec3 } from '../core/vec';
 import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
 import { colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
+import type { MenuItem } from '../ui/menuModel';
 import { M1Placement } from './m1-placement';
 
 type Side = 'left' | 'right';
@@ -49,7 +50,7 @@ export class M4Shelf extends M1Placement {
     'A: Rückgängig · Stick-Klick rechts: Wiederholen · Stick-Klick links: Poster leeren (rückgängig zu machen). Zu viel Farbe an einer Stelle läuft als Drip nach unten',
     'Köpfe: Dose in der einen Hand, Grip an einem Kopf auf dem unteren Brett mit der anderen, Kopf an die Düse halten = aufstecken',
     'Schnellwechsel: Thumbstick links/rechts (Desktop: Q/E) wechselt den Kopf der gehaltenen Dose · Fan: Controller drehen dreht den Fächer',
-    'Linke Hand: X = Verbrauch (realistisch / Spaß / Test 25x), Y = Knappheit (begrenzter Vorrat)',
+    'Linke Hand: Menü am Handgelenk ansehen (Verbrauch, Knappheit), Strahl + Trigger; linkes X wechselt Menü/Log',
     'Stick nach oben (rechts): Poster in die Galerie speichern (auch beim Entfernen). Galerie, Download, Fortsetzen: Seite #gallery',
   ];
 
@@ -89,6 +90,15 @@ export class M4Shelf extends M1Placement {
     this.clearShelf();
   }
 
+  menu(app: App): MenuItem[] {
+    const poster = this.poster;
+    return [
+      ...super.menu(app),
+      { id: 'consumption', kind: 'cycle', label: 'Verbrauch', value: CONSUMPTION[this.consumptionIdx].name, onPress: () => { this.consumptionIdx = (this.consumptionIdx + 1) % CONSUMPTION.length; } },
+      { id: 'scarcity', kind: 'toggle', label: 'Knappheit', value: this.scarcity, onPress: () => { this.scarcity = !this.scarcity; if (poster) this.buildShelf(poster); } },
+    ];
+  }
+
   private buildShelf(poster: PlacedPoster): void {
     const r = poster.rect;
     // Regalmitte rechts neben dem Poster, gleiche Wandebene, feste Höhe
@@ -126,11 +136,6 @@ export class M4Shelf extends M1Placement {
     const shelf = this.shelf, view = this.view;
     if (!poster || !shelf || !view) return;
 
-    const left = app.input.left;
-    if (app.renderer.xr.isPresenting) {
-      if (left.pressed('a')) this.consumptionIdx = (this.consumptionIdx + 1) % CONSUMPTION.length;
-      if (left.pressed('b')) { this.scarcity = !this.scarcity; this.buildShelf(poster); }
-    }
     shelf.tick(dt);
 
     const sides: Side[] = app.renderer.xr.isPresenting ? ['left', 'right'] : ['right'];

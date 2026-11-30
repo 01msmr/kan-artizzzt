@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { LogPanel } from './logpanel';
 import { Input } from './input';
 import { WebAudioSfx, type Sfx } from './sfx';
+import { WristMenu } from '../ui/wristMenu';
+import { DomMenu } from '../ui/domMenu';
+import { gazeAt } from '../ui/menuLayout';
+import type { MenuItem, MenuPart } from '../ui/menuModel';
+import { activate } from '../ui/menuModel';
 
 export interface Spike {
   title: string;
@@ -10,6 +15,8 @@ export interface Spike {
   update(app: App, dt: number, frame?: XRFrame): void;
   onSessionStart?(app: App, session: XRSession): void;
   onSessionEnd?(app: App): void;
+  /** Einträge des Handgelenk-Menüs (XR) bzw. der Buttonleiste (Desktop/iPad). Wird jeden Frame abgefragt. */
+  menu?(app: App): MenuItem[];
 }
 
 const OPTIONAL_FEATURES = [
@@ -29,6 +36,13 @@ export class App {
   private lastT = 0;
   private ms: number[] = [];
   private panelAttached = false;
+  readonly wrist = new WristMenu();
+  private dom: DomMenu | null = null;
+  /** Welcher Tab am Handgelenk gezeigt wird (linkes X wechselt). */
+  tab: 'menu' | 'log' = 'menu';
+  wristVisible = false;
+  private logVisible = false;
+  private menuTrigPrev = false;
 
   constructor(private spike: Spike) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -71,6 +85,58 @@ export class App {
     this.log.mesh.position.set(0, 0.12, -0.02);
     this.log.mesh.rotation.set(-Math.PI / 2.4, 0, 0);
     this.log.mesh.scale.setScalar(0.9);
+    g.add(this.wrist.mesh);
+    this.wrist.mesh.position.copy(this.log.mesh.position);
+    this.wrist.mesh.rotation.copy(this.log.mesh.rotation);
+    this.wrist.mesh.scale.setScalar(0.9);
+  }
+
+  /** Einträge: die des Spikes plus Ton (überall). */
+  menuItems(): MenuItem[] {
+    const sfx = this.sfx;
+    const common: MenuItem[] = [
+      { id: 'sound', kind: 'toggle', label: 'Ton', value: !sfx.muted, onPress: () => { sfx.muted = !sfx.muted; } },
+      { id: 'volume', kind: 'stepper', label: 'Lautstärke', value: `${Math.round(sfx.volume * 100)} %`,
+        onMinus: () => { sfx.volume = Math.max(0, Math.round(sfx.volume * 10 - 1) / 10); },
+        onPlus: () => { sfx.volume = Math.min(1, Math.round(sfx.volume * 10 + 1) / 10); } },
+    ];
+    return [...(this.spike.menu?.(this) ?? []), ...common];
+  }
+
+  /** Menü pro Frame: Sichtbarkeit, Strahl-Treffer, Trigger-Erfassung. Läuft vor `input.resolveCapture()`. */
+  private updateMenu(): void {
+    const items = this.menuItems();
+    const xr = this.renderer.xr.isPresenting;
+    if (!this.dom) this.dom = new DomMenu(document.getElementById('menu-host')!);
+    this.dom.visible = !xr;
+    if (!xr) { this.dom.update(items); this.wristVisible = false; this.wrist.mesh.visible = false; this.menuTrigPrev = false; return; }
+    const left = this.input.left, right = this.input.right;
+    if (left.pressed('a')) this.tab = this.tab === 'menu' ? 'log' : 'menu';
+    if (this.panelAttached) {
+      const cam = this.renderer.xr.getCamera();
+      cam.updateMatrixWorld();
+      const head = { pos: new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld).toArray() as [number, number, number], forward: new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld).toArray() as [number, number, number] };
+      const mesh = this.tab === 'menu' ? this.wrist.mesh : this.log.mesh;
+      mesh.visible = true; mesh.updateWorldMatrix(true, false);
+      const pose = this.wrist.pose();
+      const seen = gazeAt(head, pose, this.tab === 'menu' ? this.wristVisible : this.logVisible);
+      if (this.tab === 'menu') { this.wristVisible = seen; this.logVisible = false; } else { this.logVisible = seen; this.wristVisible = false; }
+      this.wrist.mesh.visible = this.wristVisible;
+      this.log.mesh.visible = this.logVisible;
+    }
+    let hover: { id: string; part: MenuPart } | null = null;
+    if (this.wristVisible && right.valid) {
+      hover = this.wrist.pick(right.origin.toArray() as [number, number, number], right.dir.toArray() as [number, number, number]);
+      const item = hover ? items.find((i) => i.id === hover!.id) : undefined;
+      if (hover) right.captured = true;
+      const down = right.rawTrigger > 0.5;
+      if (hover && item && down && !this.menuTrigPrev && activate(item, hover.part)) {
+        this.input.pulse(right, 0.4, 30);
+        this.sfx.once('tick', right.origin.toArray() as [number, number, number]);
+      }
+      this.menuTrigPrev = down;
+    } else this.menuTrigPrev = right.rawTrigger > 0.5;
+    this.wrist.update(this.menuItems(), hover);
   }
 
   private addRayVisual(i: number): void {
@@ -95,6 +161,8 @@ export class App {
     const avg = this.ms.reduce((a, b) => a + b, 0) / this.ms.length;
     this.perf = { fps: 1000 / avg, ms: avg };
     this.input.update();
+    this.updateMenu();
+    this.input.resolveCapture();
     const cam = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
     cam.updateMatrixWorld();
     this.sfx.setListener(cam.matrixWorld.elements);
@@ -143,6 +211,7 @@ export class App {
     ui.innerHTML = `<div><a href="#">← Menü</a> · <b>${this.spike.title}</b></div>
       <div id="btns" style="margin:8px 0"></div>
       <div style="opacity:.8">${this.spike.help.map((h) => `• ${h}`).join('<br>')}</div>
+      <div id="menu-host"></div>
       <div id="hudlog"></div>`;
     (this.log as any).dom = document.getElementById('hudlog');
     const btns = document.getElementById('btns')!;

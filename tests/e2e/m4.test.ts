@@ -142,10 +142,10 @@ describe('M4 Wandregal', () => {
     expect((await heldInfo(page, 'right'))!.shaken).toBeLessThan(0.05);
   });
 
-  it('Knappheit (linke Y-Taste): begrenzter Vorrat statt Nachschub', async () => {
+  it('Knappheit (Menü am Handgelenk): begrenzter Vorrat statt Nachschub', async () => {
     const { page } = await setupShelf(env);
-    await ctl(page, 'left', 'updateButtonValue', 'y-button', 1); await frames(page, 3);
-    await ctl(page, 'left', 'updateButtonValue', 'y-button', 0); await frames(page, 3);
+    await page.evaluate(() => { const a = (window as any).__kan.app; a.menuItems().find((i: any) => i.id === 'scarcity').onPress(); });
+    await frames(page, 3);
     const rep = await page.evaluate(() => (window as any).__kan.spike.shelf.replenish);
     expect(rep).toBe(false);
     expect(await logText(page)).toMatch(/Vorrat: 24 Dosen/);
