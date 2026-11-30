@@ -9,7 +9,7 @@ import { WallShelf, type CanSlot } from '../core/shelf';
 import { distance, type Vec3 } from '../core/vec';
 import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
-import { colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
+import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
 import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
 import { nextStencil, STENCILS, stencilAt, stencilExtent, type StencilDef, type StencilMask } from '../core/stencils';
@@ -19,7 +19,7 @@ import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerW
 import { M1Placement } from './m1-placement';
 
 type Side = 'left' | 'right';
-interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number }
+interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number; /** Düsenöffnung (Weltposition) und Sprührichtung: der Strahl beginnt dort und geht entlang der Düse. */ noz: THREE.Vector3; ndir: THREE.Vector3 }
 interface HeldCap { capId: string; mesh: THREE.Group; pos: THREE.Vector3; dwell: number }
 /** Angeheftete Schablone auf dem Poster. */
 interface Pinned { def: StencilDef; mask: StencilMask; mesh: THREE.Group }
@@ -41,7 +41,9 @@ const GRAB_RADIUS_DESKTOP = 0.08;
 const GRAB_RADIUS_CAP = 0.06;
 const ATTACH_DIST = 0.035;     // Kopf näher als 3,5 cm an der Düse: aufstecken
 const ATTACH_DWELL = 0.1;      // ... und kurz dort halten (s)
-const NOZZLE_OFFSET = 0.082;   // Düsenspitze über dem Dosenmittelpunkt
+const NOZZLE_OFFSET = CAN_TOP;   // Oberkante des Sprühkopfs über dem Dosenmittelpunkt
+/** Lage der Düsenöffnung im Koordinatensystem des Controller-Strahls (x rechts, y oben, −z nach vorn): hinter und unter der Strahlspitze, dort, wo der Trigger-Finger auf dem Sprühkopf liegt. Auf der Quest abzustimmen. */
+const CAN_NOZZLE_OFFSET: [number, number, number] = [0, -0.035, 0.05];
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
@@ -117,6 +119,8 @@ export class M4Shelf extends M1Placement {
   private markerMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
   private markerLast: Record<Side, V2 | null> = { left: null, right: null };
   /** Schablonen (D29): Auswahl der freien Hand (Index in STENCILS, STENCILS.length = keine), angeheftete auf dem Poster. */
+  /** Düsenöffnung im Strahl-Koordinatensystem (siehe CAN_NOZZLE_OFFSET). Tests setzen sie auf 0. */
+  canNozzleOffset: [number, number, number] = [...CAN_NOZZLE_OFFSET];
   stencilIdx = STENCILS.length;
   pinned: Pinned[] = [];
   /** Trigger wurde in der Luft gedrückt: Marker statt Schablone, bis der Trigger losgelassen wird. */
@@ -145,6 +149,7 @@ export class M4Shelf extends M1Placement {
   }
 
   protected onPosterRemoved(app: App): void {
+    app.rayHidden = false;
     for (const side of ['left', 'right'] as Side[]) { app.sfx.spray(side, null); app.sfx.rattle(side, null); }
     this.clearShelf();
   }
@@ -653,6 +658,8 @@ export class M4Shelf extends M1Placement {
     if (!poster || !shelf || !view) return;
 
     shelf.tick(dt);
+    // Zielstrahl nur zeigen, wo man ihn braucht: beim Platzieren/Größe ziehen (unbemaltes Poster); sonst ist er Ballast (Dose, Marker, Schablone in der Hand)
+    app.rayHidden = poster.locked || !!this.held.right || !!this.heldCap.right;
     this.updatePosterMotion(app, dt);
     if (!this.poster) return;
     this.markerWall?.tick(dt);
@@ -771,9 +778,9 @@ export class M4Shelf extends M1Placement {
         const can = this.shelf!.takeCan(cand.id);
         if (can) {
           if (!xr) can.shaken = 1; // am Desktop gibt es kein Schütteln
-          const mesh = makeCanMesh(colorHex(can.colorId));
+          const mesh = makeCanMesh(colorHex(can.colorId), colorName(can.colorId));
           this.sceneRef.add(mesh);
-          held = { can, mesh, shake: new ShakeDetector(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), accel: 0 };
+          held = { can, mesh, shake: new ShakeDetector(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), accel: 0, noz: new THREE.Vector3(), ndir: new THREE.Vector3(0, 0, -1) };
           this.held[side] = held;
           this.stowOther(app, side);
           this.hover[side] = null;
@@ -787,9 +794,13 @@ export class M4Shelf extends M1Placement {
     // --- Dose folgt der Hand ---
     const prev = held.pos.clone();
     if (xr && h.valid) {
-      const d = new THREE.Vector3(...tup(h.dir));
-      held.pos.set(h.origin.x, h.origin.y, h.origin.z).addScaledVector(d, -0.07); // Düse an der Strahlspitze
-      held.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+      // Dose wie in echt in der Hand: Achse = Controller-Oben, Düse nach vorn, der Sprühkopf sitzt am Trigger (Offset im Strahlsystem).
+      // Der Strahl beginnt an der Düsenöffnung und geht entlang der Düse (nach vorn, wie der Controller zeigt).
+      const q = h.rayQuat;
+      held.ndir.set(0, 0, -1).applyQuaternion(q);
+      held.noz.set(this.canNozzleOffset[0], this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(q).add(h.origin);
+      held.mesh.quaternion.copy(q);
+      held.pos.copy(held.noz).sub(CAN_NOZZLE_LOCAL.clone().applyQuaternion(q));
       const sdt = this.fixedShakeDt ?? dt;
       held.accel = held.shake.push(tup(h.gripPos), sdt);
       held.can.shake(held.accel, sdt);
@@ -799,8 +810,10 @@ export class M4Shelf extends M1Placement {
       const n = this.view!.frame.normal;
       held.pos.set(pt[0] + n[0] * 0.08, pt[1] + n[1] * 0.08, pt[2] + n[2] * 0.08);
       held.mesh.quaternion.identity();
+      held.noz.copy(held.pos).add(CAN_NOZZLE_LOCAL); held.ndir.set(0, 0, -1);
     }
     held.mesh.position.copy(held.pos);
+    held.mesh.setResidue(colorHex(held.can.colorId), held.can.residue);
     if (dt > 0) held.vel.copy(held.pos).sub(prev).divideScalar(dt);
     held.can.rest(dt);
     held.mesh.setFill(held.can.fraction);
@@ -866,12 +879,13 @@ export class M4Shelf extends M1Placement {
     if (trig > 0.05) {
       const snd = capById(held.can.capId).sound;
       const air = held.can.empty || tick.flow <= 0;
-      app.sfx.spray(side, { level: air ? trig : tick.flow, freq: snd.freq, q: snd.q, gain: snd.gain, sputter: !air && tick.stutter ? 0.7 : 0, air, pos: tup(h.origin) });
+      app.sfx.spray(side, { level: air ? trig : tick.flow, freq: snd.freq, q: snd.q, gain: snd.gain, sputter: !air && tick.stutter ? 0.7 : 0, air, pos: tup(app.renderer.xr.isPresenting ? held.noz : h.origin) });
     } else app.sfx.spray(side, null);
 
     if (trig < 0.05 || tick.flow <= 0) { poster.paint.end(side); return; }
 
-    const o = tup(h.origin), d = tup(h.dir);
+    const xrNow = app.renderer.xr.isPresenting;
+    const o = xrNow ? tup(held.noz) : tup(h.origin), d = xrNow ? tup(held.ndir) : tup(h.dir);      // XR: Strahl aus der Düsenöffnung entlang der Düse
     const hit = poster.intersect(o, d);
     if (!hit) { poster.paint.end(side); return; }
 

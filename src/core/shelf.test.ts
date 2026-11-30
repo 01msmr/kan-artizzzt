@@ -70,4 +70,20 @@ describe('WallShelf', () => {
     expect(s.slot('can-red').can).toBeNull();
     expect(s.remainingStock('red')).toBe(0);
   });
+
+  it('Schutzkappe: nur vor der ersten Verwendung; eine genommene Dose bleibt geöffnet, auch zurückgestellt; Nachschub ist wieder zu', () => {
+    const shelf = new WallShelf({ colorIds: palette.map((p) => p.id), replenish: true, respawnSec: 1 });
+    const slot = shelf.canSlots[0];
+    expect(slot.can!.opened).toBe(false);
+    const can = shelf.takeCan(slot.id)!;
+    expect(can.opened).toBe(true);
+    shelf.tick(1.1);
+    expect(slot.can).not.toBeNull();
+    expect(slot.can!.opened).toBe(false);                          // neue Dose: Kappe drauf
+    expect(slot.can).not.toBe(can);
+    const other = shelf.takeCan(slot.id)!; void other;
+    shelf.returnCan(can, slot.pos);                                // die alte (geöffnete) Dose zurückstellen
+    expect(shelf.slot(slot.id).can).toBe(can);
+    expect(shelf.slot(slot.id).can!.opened).toBe(true);
+  });
 });
