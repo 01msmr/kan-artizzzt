@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { App } from '../common/app';
-import { Stroke } from '../common/painter';
 import { computeSpray } from '../common/spray';
 import { CanState, CAPS, capById } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
@@ -45,7 +44,8 @@ export class M4Shelf extends M1Placement {
   help = [
     'Erst Poster aufhängen (Trigger A, Trigger B), dann erscheint das Regal rechts daneben',
     'Grip an einer Dose halten = Dose nehmen und halten, Grip loslassen: am Regal einrasten, im Eimer entsorgen, sonst fällt sie',
-    'Trigger sprüht (Dose vorher schütteln!). Beide Hände können je eine Dose halten. B (rechts): Poster entfernen · A (rechts): Poster leeren',
+    'Trigger sprüht (Dose vorher schütteln!). Beide Hände können je eine Dose halten. B (rechts): Poster entfernen',
+    'A: Rückgängig · Stick-Klick rechts: Wiederholen · Stick-Klick links: Poster leeren (rückgängig zu machen). Zu viel Farbe an einer Stelle läuft als Drip nach unten',
     'Köpfe: Dose in der einen Hand, Grip an einem Kopf auf dem unteren Brett mit der anderen, Kopf an die Düse halten = aufstecken',
     'Schnellwechsel: Thumbstick links/rechts (Desktop: Q/E) wechselt den Kopf der gehaltenen Dose · Fan: Controller drehen dreht den Fächer',
     'Linke Hand: X = Verbrauch (realistisch / Spaß / Test 25x), Y = Knappheit (begrenzter Vorrat)',
@@ -65,7 +65,6 @@ export class M4Shelf extends M1Placement {
   consumptionIdx = 0;
   scarcity = false;
 
-  private strokes: Record<Side, Stroke | null> = { left: null, right: null };
   private hover: Record<Side, string | null> = { left: null, right: null };
   private capHover: Record<Side, string | null> = { left: null, right: null };
   private quickLatch: Record<Side, boolean> = { left: false, right: false };
@@ -107,7 +106,7 @@ export class M4Shelf extends M1Placement {
     for (const side of ['left', 'right'] as Side[]) {
       const h = this.held[side];
       if (h) { h.mesh.removeFromParent(); this.held[side] = null; }
-      this.strokes[side]?.end(); this.strokes[side] = null;
+      this.poster?.paint.end(side);
     }
     for (const side of ['left', 'right'] as Side[]) { this.heldCap[side]?.mesh.removeFromParent(); this.heldCap[side] = null; }
     for (const f of this.falling) f.mesh.removeFromParent();
@@ -245,7 +244,7 @@ export class M4Shelf extends M1Placement {
           app.input.pulse(h, 0.5, 40);
         }
       }
-      if (!held) { this.strokes[side]?.end(); this.strokes[side] = null; return; }
+      if (!held) { poster.paint.end(side); return; }
     }
 
     // --- Dose folgt der Hand ---
@@ -282,7 +281,7 @@ export class M4Shelf extends M1Placement {
   private release(app: App, side: Side, pt: Vec3 | null): void {
     const held = this.held[side]!;
     this.held[side] = null;
-    this.strokes[side]?.end(); this.strokes[side] = null;
+    this.poster?.paint.end(side);
     const h = this.hand(app, side);
     if (pt) {
       const r = this.shelf!.returnCan(held.can, this.view!.toLocal(pt));
@@ -321,20 +320,16 @@ export class M4Shelf extends M1Placement {
     const tick = held.can.spray(trig, dt, { consumptionScale: CONSUMPTION[this.consumptionIdx].v });
     if (trig > 0.05 && tick.flow <= 0) { app.input.pulse(h, 0.05, 20); } // leer: nur Zischen
 
-    const stroke = this.strokes[side];
-    if (trig < 0.05 || tick.flow <= 0) { stroke?.end(); this.strokes[side] = null; return; }
+    if (trig < 0.05 || tick.flow <= 0) { poster.paint.end(side); return; }
 
     const o = tup(h.origin), d = tup(h.dir);
     const hit = poster.intersect(o, d);
-    if (!hit) { stroke?.end(); this.strokes[side] = null; return; }
+    if (!hit) { poster.paint.end(side); return; }
 
     const cap = capById(held.can.capId);
     const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
     const sp = computeSpray(dist, cap, trig, dt);
     const factor = tick.flow / Math.max(trig, 1e-3);          // Druck und Durchmischung der Dose
-    poster.painter.setBrush(cap.soft, cap.grain);
-    const st = (this.strokes[side] ??= new Stroke(poster.painter, new THREE.Color(), app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES));
-    st.color.set(colorHex(held.can.colorId));
     // Fan: Hauptachse folgt dem Controller-Roll (x-Achse des Controllers, auf die Posterebene projiziert)
     let angle = 0;
     if (cap.rollSensitive && app.renderer.xr.isPresenting) {
@@ -342,8 +337,11 @@ export class M4Shelf extends M1Placement {
       const r = poster.rect;
       angle = Math.atan2(x.x * r.up[0] + x.y * r.up[1] + x.z * r.up[2], x.x * r.right[0] + x.y * r.right[1] + x.z * r.right[2]);
     }
-    st.extend(hit.px.x, hit.px.y, Math.max(0.6, sp.radiusM * poster.pxPerM), sp.flow * factor, angle, cap.ovalAspect);
-    poster.painter.flush();     // zwischen den Händen flushen: Pinselparameter (Cap) gelten pro Draw
+    poster.paint.extend(side, {
+      x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow: sp.flow * factor,
+      color: colorHex(held.can.colorId), brush: { soft: cap.soft, grain: cap.grain }, dripFactor: cap.dripFactor,
+      angle, aspect: cap.ovalAspect, dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,
+    });
     poster.lock();
     app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30);
   }

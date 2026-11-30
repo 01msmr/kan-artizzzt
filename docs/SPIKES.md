@@ -95,11 +95,16 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
   den Kopf **an die Düse der Dose halten** (unter 3,5 cm, kurz verharren) = aufgesteckt, Haptik in beiden Händen. Woanders losgelassen verschwindet der Kopf zurück aufs Tablett.
   **Schnellwechsel:** Thumbstick links/rechts an der Hand mit der Dose schaltet durch die Köpfe (Desktop: Q/E).
   **Fan:** malt einen länglichen Fleck (3:1), dessen Richtung dem **Controller-Roll** folgt (Controller um die Strahlachse drehen).
-- **Rechts B:** Poster samt Regal entfernen, **A:** Poster leeren.
-**Prüfen (echte Quest):** Greift man auf Anhieb (Greifradius 10 cm)? Stimmt die Höhe des Regals (obere Reihe ca. 1,45 m)? Wird Schütteln zuverlässig erkannt und nicht
+- **Rechts B:** Poster samt Regal entfernen.
+- **Undo/Redo/Leeren (M7a):** **A** = rückgängig (Strich samt seinen Drips), **Stick-Klick rechts** = wiederholen, **Stick-Klick links** = Poster leeren
+  (auch das ist rückgängig zu machen). Während des Sprühens ist Undo gesperrt. Desktop: A, R (wiederholen), C (leeren).
+- **Drips (M7a):** Zu viel Farbe an einer Stelle (zu nah, zu langsam, zu lange; dicke Köpfe eher als dünne) läuft als Tropfen nach unten.
+  Fat/Fan laufen leicht, Standard/Soft seltener, Skinny kaum. Werte: `dripFactor` je Kopf in `src/data/caps.json`, Schwelle/Trocknung in `src/common/drips.ts`.
+**Prüfen (echte Quest):** Läuft Farbe bei zu langem Verweilen sichtbar nach unten, aber nicht bei normalem Sprühen? Ist die Undo-Taste (A) gut erreichbar, ohne aus Versehen auszulösen? Greift man auf Anhieb (Greifradius 10 cm)? Stimmt die Höhe des Regals (obere Reihe ca. 1,45 m)? Wird Schütteln zuverlässig erkannt und nicht
 beim normalen Bewegen ausgelöst? Ist die Ausrichtung der Dose in der Hand natürlich (Düse an der Strahlspitze)? Leert sich die Dose spürbar (400 ml, Standard-Kopf ca. 12 min)? Lassen sich Köpfe angenehm aufstecken (3,5 cm Radius) und ist der Fan-Fächer beim Drehen gut lesbar?
 **Automatisch getestet** (`tests/e2e/m4.test.ts`, `m6.test.ts`, `painter.test.ts`, `src/core/{cans,shelf,shaking}.test.ts`): Köpfe aufstecken, Schnellwechsel, Fan-Ellipse 3:1 mit Roll, Fan-Verbindungen im Painter, Regalgeometrie, Greifen/Einrasten, Farbe und Verbrauch beim Sprühen,
 leere Dose malt nicht und geht in den Eimer, Fallen und Rückkehr, beide Hände, Schütteln im Frame-Loop, Knappheit.
+Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): pixelgleiche Wiederherstellung (Körnung, Fan, mehrere Hände), Tiefenbegrenzung mit Checkpoint, Leeren rückgängig, Drips laufen nur nach unten und werden mit ihrem Strich entfernt.
 
 ## Ergebnisse (bitte nach jedem Lauf ausfüllen)
 

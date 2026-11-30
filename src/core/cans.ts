@@ -13,6 +13,8 @@ export interface CapDef {
   rollSensitive: boolean;
   /** Farbe des Kopfes (Darstellung). */
   hex: string;
+  /** Wie leicht Farbe läuft (Drips): 0 = nie, 1 = sehr leicht. */
+  dripFactor: number;
 }
 
 export const CAPS: readonly CapDef[] = capsJson as CapDef[];

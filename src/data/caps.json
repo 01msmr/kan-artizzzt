@@ -9,7 +9,8 @@
     "ovalAspect": 1,
     "rollSensitive": false,
     "flow": 20,
-    "hex": "#ffca28"
+    "hex": "#ffca28",
+    "dripFactor": 0.2
   },
   {
     "id": "standard",
@@ -21,7 +22,8 @@
     "ovalAspect": 1,
     "rollSensitive": false,
     "flow": 14,
-    "hex": "#fafafa"
+    "hex": "#fafafa",
+    "dripFactor": 0.5
   },
   {
     "id": "fat",
@@ -33,7 +35,8 @@
     "ovalAspect": 1,
     "rollSensitive": false,
     "flow": 9,
-    "hex": "#ef5350"
+    "hex": "#ef5350",
+    "dripFactor": 1.0
   },
   {
     "id": "fan",
@@ -45,7 +48,8 @@
     "ovalAspect": 3.0,
     "rollSensitive": true,
     "flow": 11,
-    "hex": "#42a5f5"
+    "hex": "#42a5f5",
+    "dripFactor": 0.8
   },
   {
     "id": "soft",
@@ -57,6 +61,7 @@
     "ovalAspect": 1,
     "rollSensitive": false,
     "flow": 10,
-    "hex": "#9ccc65"
+    "hex": "#9ccc65",
+    "dripFactor": 0.3
   }
 ]

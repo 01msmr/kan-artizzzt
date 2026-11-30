@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { frames, logText, startEnv, stopEnv, trigger, type Env } from './helpers';
-import { alphaAt, binWorld, ctl, grab, heldInfo, moveTo, near, setup as setupShelf, slotWorld, type V } from './shelfHelpers';
+import { alphaAt, binWorld, ctl, grab, heldInfo, moveTo, near, setup as setupShelf, slotWorld, type Hand, type V } from './shelfHelpers';
 
 let env: Env;
 beforeAll(async () => { env = await startEnv(); });
@@ -149,5 +149,25 @@ describe('M4 Wandregal', () => {
     const rep = await page.evaluate(() => (window as any).__kan.spike.shelf.replenish);
     expect(rep).toBe(false);
     expect(await logText(page)).toMatch(/Vorrat: 24 Dosen/);
+  });
+
+  it('Undo/Redo/Leeren per Controller: A = Rückgängig, Stick-Klick rechts = Wiederholen, Stick-Klick links = leeren (rückgängig)', async () => {
+    const { page, errors } = await setupShelf(env);
+    await grab(page, 'right', 'can-red');
+    await page.evaluate(() => { (window as any).__kan.spike.held.right.can.shaken = 1; });
+    await moveTo(page, 'right', [0, 1.4, -4.2]);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1);
+    await trigger(page, 'right', 1); await frames(page, 8); await trigger(page, 'right', 0); await frames(page, 4);
+    expect((await alphaAt(page, 0.5, 0.5)).a).toBeGreaterThan(30);
+    const click = async (hand: Hand, id: string) => { await ctl(page, hand, 'updateButtonValue', id, 1); await frames(page, 3); await ctl(page, hand, 'updateButtonValue', id, 0); await frames(page, 4); };
+    await click('right', 'a-button');                                         // Rückgängig
+    expect((await alphaAt(page, 0.5, 0.5)).a).toBe(0);
+    await click('right', 'thumbstick');                                       // Wiederholen
+    expect((await alphaAt(page, 0.5, 0.5)).a).toBeGreaterThan(30);
+    await click('left', 'thumbstick');                                        // Poster leeren
+    expect((await alphaAt(page, 0.5, 0.5)).a).toBe(0);
+    await click('right', 'a-button');                                         // Leeren rückgängig
+    expect((await alphaAt(page, 0.5, 0.5)).a).toBeGreaterThan(30);
+    expect(errors).toEqual([]);
   });
 });

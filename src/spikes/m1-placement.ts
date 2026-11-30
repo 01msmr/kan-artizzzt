@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { App, Spike } from '../common/app';
-import { Stroke } from '../common/painter';
 import { CAPS, computeSpray } from '../common/spray';
 import { PosterPlacementTool, type PreviewReason } from '../core/placement';
 import { corner, rectFromPoints, type Corner, type PosterRect, type WallHit } from '../core/posterMath';
@@ -30,7 +29,7 @@ export class M1Placement implements Spike {
   help = [
     'Trigger: Punkt A (links oben), dann Punkt B (rechts unten) · Grip: abbrechen bzw. Poster entfernen',
     'B: Seitenverhältnis (frei / A quer / A hoch / 16:9 / 1:1) · Grip an einer Ecke: Größe ziehen (nur solange nicht bemalt)',
-    'Nach dem Aufhängen: Trigger sprüht auf dem Poster · A: Poster leeren',
+    'Nach dem Aufhängen: Trigger sprüht · A: Rückgängig · Stick-Klick: Wiederholen · linker Stick-Klick: Poster leeren (rückgängig zu machen)',
     'Fenster/Bilder werden nicht beklebt. Desktop: Maus + Tasten A/B/G',
   ];
 
@@ -49,7 +48,6 @@ export class M1Placement implements Spike {
   private reticle = new THREE.Mesh(new THREE.RingGeometry(0.012, 0.018, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
   private aspectIdx = 0;
   private armed = true;
-  private stroke: Stroke | null = null;
   protected message = '';
 
   // Einhängepunkte für Erweiterungen (M4)
@@ -115,7 +113,7 @@ export class M1Placement implements Spike {
 
     this.updateReticle(wallHit);
     if (!this.poster) this.placing(app, h, wallHit); else this.placed(app, h, o, d, dt);
-    if (this.poster) { this.poster.update(dt); this.beforeFlush(app, dt); this.poster.painter.flush(); }
+    if (this.poster) { this.poster.update(dt); this.beforeFlush(app, dt); this.poster.paint.update(dt); }
     this.report(app, wallHit);
   }
 
@@ -218,7 +216,10 @@ export class M1Placement implements Spike {
     }
 
     if (!this.armed && h.trigger < 0.2) this.armed = true;
-    if (h.pressed('a')) { this.endStroke(); poster.painter.clear(); }
+    // Undo/Redo/Leeren (nicht während des Sprühens)
+    if (h.pressed('a')) poster.paint.undo();
+    if (h.pressed('stick')) poster.paint.redo();
+    if (app.input.left.pressed('stick')) poster.paint.clear();
     if (!this.paintWithRightHand) return;
 
     const hit = h.valid && this.armed && h.trigger > 0.05 ? poster.intersect(o, d) : null;
@@ -226,15 +227,16 @@ export class M1Placement implements Spike {
       const cap = CAPS[1];
       const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
       const sp = computeSpray(dist, cap, h.trigger, dt);
-      poster.painter.setBrush(cap.soft, cap.grain);
-      this.stroke ??= new Stroke(poster.painter, new THREE.Color(0xe53935), app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES);
-      this.stroke.extend(hit.px.x, hit.px.y, Math.max(0.6, sp.radiusM * poster.pxPerM), sp.flow);
+      poster.paint.extend('right', {
+        x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow: sp.flow, color: 0xe53935,
+        brush: { soft: cap.soft, grain: cap.grain }, dripFactor: 0.5, dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,
+      });
       poster.lock();
       app.input.pulse(h, 0.15 + 0.35 * h.trigger, 30);
     } else this.endStroke();
   }
 
-  private endStroke(): void { this.stroke?.end(); this.stroke = null; }
+  private endStroke(): void { this.poster?.paint.end('right'); }
 
   // ---------------- Anzeige ----------------
 
