@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { frames, startEnv, stopEnv, trigger, type Env } from './helpers';
-import { alphaAt, ctl, grab, moveTo, setup } from './shelfHelpers';
+import { alphaAt, ctl, grab, moveTo, setup, slotWorld } from './shelfHelpers';
 
 let env: Env;
 beforeAll(async () => { env = await startEnv(); });
@@ -55,5 +55,32 @@ describe('Dose in der Hand', () => {
     expect(await sp<boolean>(page, 'k.app.rayHidden')).toBe(false);
     await sp(page, 's.poster.lock()'); await frames(page, 3);
     expect(await sp<boolean>(page, 'k.app.rayHidden')).toBe(true);
+  });
+
+  it('Schutzkappe nur vor der ersten Verwendung: im Regal drauf, in der Hand ab, nach dem Sprühen bleibt sie auch im Regal ab; Düse trägt Farbreste', async () => {
+    const { page, errors } = await setup(env, 'm4');
+    await frames(page, 3);
+    await sp(page, 's.shelf.respawnSec = 999; s.consumptionIdx = 2');            // Platz bleibt leer; Test-Verbrauch (25x)
+    const shelfMesh = (id: string) => sp<{ overcap: boolean; residue: number }>(page, `({ overcap: s.view.cans.get('${id}').userData.overcap, residue: s.view.cans.get('${id}').userData.residue })`);
+    expect((await shelfMesh('can-blue')).overcap).toBe(true);                    // frische Dose: Kappe drauf
+    expect((await shelfMesh('can-red')).overcap).toBe(true);
+    await grab(page, 'right', 'can-red');
+    expect(await sp<boolean>(page, 's.held.right.mesh.userData.overcap')).toBe(false);   // in der Hand ohne Kappe
+    expect(await sp<number>(page, 's.held.right.mesh.userData.residue')).toBe(0);         // noch sauber
+    await sp(page, 's.held.right.can.shaken = 1');
+    await moveTo(page, 'right', [0, 1.4, -4.3], [0, 1.4, -5]);
+    await trigger(page, 'right', 1);
+    await page.waitForFunction(() => (window as any).__kan.spike.held.right.mesh.userData.residue > 0.5, null, { timeout: 30000 });   // Düse zeigt Reste der Lackfarbe
+    await trigger(page, 'right', 0); await frames(page, 3);
+    // Dose zurückstellen: Kappe bleibt ab, Reste bleiben
+    const red = await slotWorld(page, 'can-red');
+    await moveTo(page, 'right', red);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 4);
+    expect(await sp<boolean>(page, '!s.held.right')).toBe(true);
+    const back = await shelfMesh('can-red');
+    expect(back.overcap).toBe(false);
+    expect(back.residue).toBeGreaterThan(0.5);
+    expect((await shelfMesh('can-blue')).overcap).toBe(true);                    // andere Dosen bleiben zu
+    expect(errors).toEqual([]);
   });
 });

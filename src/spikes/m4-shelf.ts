@@ -813,6 +813,7 @@ export class M4Shelf extends M1Placement {
       held.noz.copy(held.pos).add(CAN_NOZZLE_LOCAL); held.ndir.set(0, 0, -1);
     }
     held.mesh.position.copy(held.pos);
+    held.mesh.setResidue(colorHex(held.can.colorId), held.can.residue);
     if (dt > 0) held.vel.copy(held.pos).sub(prev).divideScalar(dt);
     held.can.rest(dt);
     held.mesh.setFill(held.can.fraction);

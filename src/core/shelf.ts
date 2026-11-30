@@ -75,6 +75,7 @@ export class WallShelf {
     if (!can) return null;
     s.can = null;
     s.respawnIn = this.respawnSec;
+    can.opened = true;                                   // Schutzkappe ab, für immer
     return can;
   }
 

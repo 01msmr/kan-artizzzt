@@ -14,8 +14,10 @@ export const colorName = (colorId: string): string => palette.find((p) => p.id =
 export interface CanMesh extends THREE.Group {
   setFill(fraction: number): void;
   setCapColor(hex: string): void;
-  /** Schwarze Schutzkappe (Regal: auf; in der Hand: ab). */
+  /** Schwarze Schutzkappe: nur vor der ersten Verwendung auf. */
   setOvercap(on: boolean): void;
+  /** Farbreste an der Düse: Lackfarbe und Menge 0..1 (wächst mit dem Sprühen). */
+  setResidue(hex: string, amount: number): void;
 }
 
 /** Sprühkopf (Cap) zum Aufstecken. */
@@ -126,11 +128,20 @@ export function makeCanMesh(hex: string, name = ''): CanMesh {
   const headTop = new THREE.Mesh(new THREE.CircleGeometry(0.0076, 28), new THREE.MeshBasicMaterial({ color: 0x2b3338 }));
   headTop.rotation.x = -Math.PI / 2; headTop.position.y = 0.0646;
   // Düse: ovaler Knubbel vorn oben (Farbe = Kopftyp) mit Öffnung
-  const insertMat = new THREE.MeshBasicMaterial({ color: 0xfdd835 });
+  const CLEAN = new THREE.Color(0xcfd8dc);
+  const insertMat = new THREE.MeshBasicMaterial({ color: CLEAN.clone() });
   const insert = new THREE.Mesh(new THREE.SphereGeometry(0.0029, 16, 12), insertMat);
   insert.scale.set(1, 1.15, 0.7); insert.position.set(0, CAN_NOZZLE_LOCAL.y, -0.0083);
   const hole = new THREE.Mesh(new THREE.CircleGeometry(0.0010, 12), new THREE.MeshBasicMaterial({ color: 0x111111 }));
   hole.rotation.y = Math.PI; hole.position.set(0, CAN_NOZZLE_LOCAL.y, CAN_NOZZLE_LOCAL.z - 0.0002);
+  // dünner Farbring am Kopffuß: zeigt den Kopftyp (Düse selbst zeigt Farbreste)
+  const collarMat = new THREE.MeshBasicMaterial({ color: 0xcfd8dc });
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.0094, 0.0096, 0.0022, 28), collarMat);
+  collar.position.y = 0.0541;
+  // Lackrest unter der Düse (läuft ein Stück am Kopf herab), erst sichtbar, wenn viel Farbe dran ist
+  const dripMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const drip = new THREE.Mesh(new THREE.SphereGeometry(0.0016, 10, 8), dripMat);
+  drip.scale.set(0.8, 2.4, 0.6); drip.position.set(0.0006, 0.0568, -0.0086); drip.visible = false;
   // Schutzkappe (Regal): breit, glänzend schwarz, deckt Kopf und Schulter
   const over = new THREE.Group();
   const overBody = new THREE.Mesh(new THREE.CylinderGeometry(0.0318, 0.0322, 0.040, 32), new THREE.MeshBasicMaterial({ color: 0x0f1316 }));
@@ -145,9 +156,16 @@ export function makeCanMesh(hex: string, name = ''): CanMesh {
   track.position.set(wx, -0.056, wz); track.rotation.y = th;
   const fill = new THREE.Mesh(new THREE.BoxGeometry(0.0038, 1, 0.0022), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   fill.rotation.y = th;
-  g.add(body, bandBottom, bandTop, bottom, shoulder, groove, bead, cup, head, headTop, insert, hole, over, track, fill);
-  g.setCapColor = (c: string) => { insertMat.color.set(c); };
-  g.setOvercap = (on: boolean) => { over.visible = on; };
+  g.add(body, bandBottom, bandTop, bottom, shoulder, groove, bead, cup, head, headTop, collar, insert, hole, drip, over, track, fill);
+  g.setCapColor = (c: string) => { collarMat.color.set(c); };
+  g.setOvercap = (on: boolean) => { over.visible = on; g.userData.overcap = on; };
+  g.setResidue = (hexC: string, amount: number) => {
+    const a = Math.max(0, Math.min(1, amount)), paint = new THREE.Color(hexC);
+    insertMat.color.copy(CLEAN).lerp(paint, a);
+    dripMat.color.copy(paint); drip.visible = a > 0.6;
+    g.userData.residue = a;
+  };
+  g.userData.overcap = false; g.userData.residue = 0;
   g.setFill = (f: number) => {
     const h = Math.max(0.001, Math.min(1, f)) * 0.058;
     fill.scale.y = h;
@@ -206,7 +224,6 @@ export class ShelfView {
 
     for (const s of shelf.canSlots) {
       const m = makeCanMesh(colorHex(s.colorId), colorName(s.colorId));
-      m.setOvercap(true);                                              // im Regal steht die Dose mit Schutzkappe
       m.position.set(s.pos[0], s.pos[1], s.pos[2]);
       this.cans.set(s.id, m);
       this.group.add(m);
@@ -230,7 +247,7 @@ export class ShelfView {
     for (const s of this.shelf.canSlots) {
       const m = this.cans.get(s.id)!;
       m.visible = !!s.can;
-      if (s.can) m.setFill(s.can.fraction);
+      if (s.can) { m.setFill(s.can.fraction); m.setOvercap(!s.can.opened); m.setResidue(colorHex(s.colorId), s.can.residue); }
       m.scale.setScalar(this.hover.has(s.id) ? 1.18 : 1);
     }
     for (const [id, m] of this.caps) m.scale.setScalar(this.capHover.has(id) ? 1.4 : 1);
