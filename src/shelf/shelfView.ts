@@ -4,7 +4,8 @@ import { CAPS } from '../core/cans';
 import type { WallShelf } from '../core/shelf';
 import { add, dot, scale, sub, type Vec3 } from '../core/vec';
 
-export const CAN_HEIGHT = 0.16;
+/** Abstand Boden → Dosenmitte × 2 (die Dose reicht von −0,105 bis +0,0645 um ihre Mitte; Regalbretter liegen unter dem Boden). */
+export const CAN_HEIGHT = 0.21;
 export const CAN_RADIUS = 0.033;
 
 export const colorHex = (colorId: string): string => palette.find((p) => p.id === colorId)?.hex ?? '#888888';
@@ -28,9 +29,9 @@ export function makeCapMesh(hex: string): THREE.Group {
 }
 
 /** Düsenöffnung des Sprühkopfs im Koordinatensystem der Dose (Mitte der Dose = Ursprung, Y = Achse, Düse zeigt nach −Z). */
-export const CAN_NOZZLE_LOCAL = new THREE.Vector3(0, 0.0800, -0.0123);
+export const CAN_NOZZLE_LOCAL = new THREE.Vector3(0, 0.0605, -0.0108);
 /** Abstand Dosenmitte → Oberkante des Sprühkopfs. */
-export const CAN_TOP = 0.088;
+export const CAN_TOP = 0.0645;
 
 const labelCache = new Map<string, THREE.CanvasTexture>();
 
@@ -54,7 +55,7 @@ function canTexture(hex: string, name: string): THREE.CanvasTexture {
   const key = hex + name;
   const hit = labelCache.get(key);
   if (hit) return hit;
-  const W = 512, H = 256, c = document.createElement('canvas');
+  const W = 512, H = 348, c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d')!;
   const col = new THREE.Color(hex);
@@ -99,60 +100,58 @@ export function makeCanMesh(hex: string, name = ''): CanMesh {
   const silver = new THREE.MeshBasicMaterial({ color: 0xc9d1d5 });
   const silverDark = new THREE.MeshBasicMaterial({ color: 0x9aa4aa });
   const black = new THREE.MeshBasicMaterial({ color: 0x15191c });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(CAN_RADIUS, CAN_RADIUS, 0.1055, 32, 1, true), new THREE.MeshBasicMaterial({ map: canTexture(hex, name) }));
-  body.position.y = -0.0188;                                          // −0,0715 … +0,034
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(CAN_RADIUS, CAN_RADIUS, 0.139, 32, 1, true), new THREE.MeshBasicMaterial({ map: canTexture(hex, name) }));
+  body.position.y = -0.0355;                                          // −0,105 … +0,034
   const bandBottom = new THREE.Mesh(new THREE.CylinderGeometry(CAN_RADIUS + 0.0004, CAN_RADIUS + 0.0004, 0.0085, 32), silver);
-  bandBottom.position.y = -0.0757;
-  const bandTop = new THREE.Mesh(new THREE.CylinderGeometry(CAN_RADIUS + 0.0004, CAN_RADIUS + 0.0004, 0.0085, 32), silver);
-  bandTop.position.y = 0.0383;
+  bandBottom.position.y = -0.1008;
   const bottom = new THREE.Mesh(new THREE.CircleGeometry(CAN_RADIUS - 0.001, 32), silverDark);
-  bottom.rotation.x = Math.PI / 2; bottom.position.y = -0.0800;
-  // gewölbte Schulter (Metall), darauf der abgestufte Ventilteller
-  const prof = [[0.0330, 0.0425], [0.0320, 0.0440], [0.0300, 0.0458], [0.0268, 0.0474], [0.0228, 0.0488], [0.0205, 0.0495], [0.0195, 0.0498]]
+  bottom.rotation.x = Math.PI / 2; bottom.position.y = -0.1050;
+  // Rollrand am Körper (nach außen gewölbter Metallring), darüber die S-förmige Schulter bis zur Plateaukante
+  const rollProf = [[0.0328, 0.0345], [0.0338, 0.0360], [0.0341, 0.0385], [0.0337, 0.0410], [0.0322, 0.0428], [0.0302, 0.0436]]
     .map(([r, y]) => new THREE.Vector2(r, y));
-  const shoulder = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), new THREE.MeshBasicMaterial({ color: 0xb4bdc2, side: THREE.DoubleSide }));
-  const plate = new THREE.Mesh(new THREE.CircleGeometry(0.0196, 32), silverDark);
-  plate.rotation.x = -Math.PI / 2; plate.position.y = 0.0499;
-  const bead = new THREE.Mesh(new THREE.CylinderGeometry(0.0150, 0.0150, 0.0022, 28), silver);
-  bead.position.y = 0.0510;
-  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.0128, 0.0128, 0.0036, 28), silverDark);
-  cup.position.y = 0.0528;
-  // Sprühkopf (schwarz)
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0127, 0.008, 28), black);
-  skirt.position.y = 0.0586;
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0112, 0.024, 28), black);
-  head.position.y = 0.0746;
-  const flare = new THREE.Mesh(new THREE.CylinderGeometry(0.0118, 0.0108, 0.004, 28), black);
-  flare.position.y = 0.0846;
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.0096, 0.0096, 0.0014, 28), new THREE.MeshBasicMaterial({ color: 0x2b3338 }));
-  pad.position.y = 0.0873;
-  // Düseneinsatz vorn (kleiner heller Ring, Farbe = Kopftyp) mit Öffnung
-  const insertMat = new THREE.MeshBasicMaterial({ color: 0xcfd8dc });
-  const insert = new THREE.Mesh(new THREE.CylinderGeometry(0.0046, 0.0046, 0.0016, 18), insertMat);
-  insert.rotation.x = Math.PI / 2; insert.position.set(0, CAN_NOZZLE_LOCAL.y, -0.0114);
-  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.0014, 12), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  const bandTop = new THREE.Mesh(new THREE.LatheGeometry(rollProf, 32), new THREE.MeshBasicMaterial({ color: 0xb9c1c6, side: THREE.DoubleSide }));
+  const domeProf = [[0.0302, 0.0436], [0.0278, 0.0448], [0.0250, 0.0466], [0.0226, 0.0483], [0.0212, 0.0492], [0.0205, 0.0497]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const shoulder = new THREE.Mesh(new THREE.LatheGeometry(domeProf, 32), new THREE.MeshBasicMaterial({ color: 0xc6cdd1, side: THREE.DoubleSide }));
+  // dunkle Rille um den Ventilteller und der gerollte Ring des Ventiltellers
+  const groove = new THREE.Mesh(new THREE.RingGeometry(0.0150, 0.0206, 32), new THREE.MeshBasicMaterial({ color: 0x23282b, side: THREE.DoubleSide }));
+  groove.rotation.x = -Math.PI / 2; groove.position.y = 0.0498;
+  const ringProf = [[0.0136, 0.0497], [0.0150, 0.0501], [0.0153, 0.0512], [0.0147, 0.0525], [0.0132, 0.0531]].map(([r, y]) => new THREE.Vector2(r, y));
+  const bead = new THREE.Mesh(new THREE.LatheGeometry(ringProf, 28), new THREE.MeshBasicMaterial({ color: 0xaab3b8, side: THREE.DoubleSide }));
+  const cup = new THREE.Mesh(new THREE.CircleGeometry(0.0132, 28), silverDark);
+  cup.rotation.x = -Math.PI / 2; cup.position.y = 0.0531;
+  // kleiner schwarzer Sprühkopf (≈ 16 mm breit, 11 mm hoch), leicht nach oben verjüngt, flache Oberseite
+  const headProf = [[0.0090, 0.0530], [0.0091, 0.0545], [0.0084, 0.0592], [0.0080, 0.0636], [0.0076, 0.0645]].map(([r, y]) => new THREE.Vector2(r, y));
+  const head = new THREE.Mesh(new THREE.LatheGeometry(headProf, 28), black);
+  const headTop = new THREE.Mesh(new THREE.CircleGeometry(0.0076, 28), new THREE.MeshBasicMaterial({ color: 0x2b3338 }));
+  headTop.rotation.x = -Math.PI / 2; headTop.position.y = 0.0646;
+  // Düse: ovaler Knubbel vorn oben (Farbe = Kopftyp) mit Öffnung
+  const insertMat = new THREE.MeshBasicMaterial({ color: 0xfdd835 });
+  const insert = new THREE.Mesh(new THREE.SphereGeometry(0.0029, 16, 12), insertMat);
+  insert.scale.set(1, 1.15, 0.7); insert.position.set(0, CAN_NOZZLE_LOCAL.y, -0.0083);
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.0010, 12), new THREE.MeshBasicMaterial({ color: 0x111111 }));
   hole.rotation.y = Math.PI; hole.position.set(0, CAN_NOZZLE_LOCAL.y, CAN_NOZZLE_LOCAL.z - 0.0002);
-  // Schutzkappe (Regal)
+  // Schutzkappe (Regal): breit, glänzend schwarz, deckt Kopf und Schulter
   const over = new THREE.Group();
-  const overBody = new THREE.Mesh(new THREE.CylinderGeometry(0.0318, 0.0322, 0.052, 32), new THREE.MeshBasicMaterial({ color: 0x0f1316 }));
-  overBody.position.y = 0.0685;
+  const overBody = new THREE.Mesh(new THREE.CylinderGeometry(0.0318, 0.0322, 0.040, 32), new THREE.MeshBasicMaterial({ color: 0x0f1316 }));
+  overBody.position.y = 0.0625;
   const overTop = new THREE.Mesh(new THREE.CircleGeometry(0.0312, 32), new THREE.MeshBasicMaterial({ color: 0x1d2327 }));
-  overTop.rotation.x = -Math.PI / 2; overTop.position.y = 0.0946;
+  overTop.rotation.x = -Math.PI / 2; overTop.position.y = 0.0826;
   over.add(overBody, overTop);
   over.visible = false;
   // Füllstandsfenster (Vorderseite, links neben dem Druckbild)
   const th = -1.35, wx = CAN_RADIUS * Math.sin(th), wz = CAN_RADIUS * Math.cos(th) + 0.0008;
   const track = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.062, 0.0016), new THREE.MeshBasicMaterial({ color: 0x78909c }));
-  track.position.set(wx, -0.012, wz); track.rotation.y = th;
+  track.position.set(wx, -0.056, wz); track.rotation.y = th;
   const fill = new THREE.Mesh(new THREE.BoxGeometry(0.0038, 1, 0.0022), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   fill.rotation.y = th;
-  g.add(body, bandBottom, bandTop, bottom, shoulder, plate, bead, cup, skirt, head, flare, pad, insert, hole, over, track, fill);
+  g.add(body, bandBottom, bandTop, bottom, shoulder, groove, bead, cup, head, headTop, insert, hole, over, track, fill);
   g.setCapColor = (c: string) => { insertMat.color.set(c); };
   g.setOvercap = (on: boolean) => { over.visible = on; };
   g.setFill = (f: number) => {
     const h = Math.max(0.001, Math.min(1, f)) * 0.058;
     fill.scale.y = h;
-    fill.position.set(wx + Math.sin(th) * 0.0008, -0.041 + h / 2, wz + Math.cos(th) * 0.0008);
+    fill.position.set(wx + Math.sin(th) * 0.0008, -0.085 + h / 2, wz + Math.cos(th) * 0.0008);
     fill.visible = f > 0.001;
   };
   g.setFill(1);
