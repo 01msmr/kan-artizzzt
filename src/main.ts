@@ -1,6 +1,10 @@
 import { App, type Spike } from './common/app';
 import * as painter from './common/painter';
 import * as paintSession from './poster/paintSession';
+import { hashRoute } from './common/params';
+import { PosterStore } from './poster/store';
+import * as pngIO from './poster/pngIO';
+import * as posterIO from './poster/posterIO';
 
 const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<Spike> }> = {
   m1: { title: 'M1 · Poster-Platzierung', desc: 'Zwei-Punkt-Platzierung an virtueller oder echter Wand, Klebestreifen, Eck-Griffe, Sprühen.',
@@ -18,19 +22,26 @@ const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<
 };
 
 addEventListener('hashchange', () => location.reload());
-const id = location.hash.slice(1);
+const id = hashRoute();
 const ui = document.getElementById('ui')!;
 
-if (SPIKES[id]) {
+if (id === 'gallery') {
+  import('./gallery').then((m) => m.showGallery(ui));
+} else if (SPIKES[id]) {
   SPIKES[id].load().then((spike) => {
     const app = new App(spike);
-    (window as any).__kan = { app, spike, painter, paintSession }; // Test-Hook (tests/e2e)
+    (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, store: { PosterStore } }; // Test-Hook (tests/e2e)
     return app.start();
   });
 } else {
   ui.innerHTML = `<div id="menu"><h2>Kan Artizzzt · M0 Spikes</h2>
     <p>WebXR-Machbarkeit auf der Quest (siehe docs/SPIKES.md).</p>
     <ul>${Object.entries(SPIKES).map(([k, s]) => `<li><a href="#${k}"><b>${s.title}</b></a><br>${s.desc}</li>`).join('')}</ul>
+    <p><a href="#gallery" style="color:#7cf"><b>Galerie</b></a> <span id="gcount" style="opacity:.7"></span><br>Gespeicherte Poster ansehen, als PNG herunterladen, weitermalen.</p>
     <p style="opacity:.7">WebXR: ${navigator.xr ? 'verfügbar' : 'NICHT verfügbar (kein Secure Context?)'}</p></div>`;
   ui.style.maxWidth = 'none';
+}
+
+if (!id) {
+  PosterStore.open().then(async (st) => { const n = await st.count(); st.close(); const el = document.getElementById('gcount'); if (el) el.textContent = `(${n} gespeichert)`; }).catch(() => {});
 }

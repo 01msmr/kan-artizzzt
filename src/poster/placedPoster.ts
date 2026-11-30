@@ -29,6 +29,10 @@ export class PlacedPoster {
   paint!: PaintSession;
   pxPerM = 0;
   locked = false;
+  /** Für die Galerie: stabile Id, Name, Anlegezeitpunkt. */
+  id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `p${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+  createdAt = Date.now();
+  name = `Poster ${new Date().toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}`;
   private paper: THREE.Mesh;
   private paintMesh: THREE.Mesh;
   private tapes: THREE.Mesh[] = [];
