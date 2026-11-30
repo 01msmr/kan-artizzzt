@@ -12,6 +12,9 @@ import { loadRecord, restorePoster, savePoster } from '../poster/posterIO';
 import { MrWallProvider } from '../walls/mrWall';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
+import { BoundsTracker } from '../walls/boundsTracker';
+import { boundsKey, MIN_ROOM_AREA, pickWall, polygonArea, refineOffset, wallFromTouches, wallsFromBounds } from '../walls/boundsWalls';
+import type { PlaneData } from '../walls/planes';
 
 const ASPECTS: { name: string; v: number | null }[] = [
   { name: 'frei', v: null }, { name: 'A quer', v: Math.SQRT2 }, { name: 'A hoch', v: Math.SQRT1_2 }, { name: '16:9', v: 16 / 9 }, { name: '1:1', v: 1 },
@@ -43,6 +46,21 @@ export class M1Placement implements Spike {
   poster: PlacedPoster | null = null;
   provider: WallProvider = new StaticWallProvider(virtualRoom());
   mr: MrWallProvider | null = null;
+  /** Woher die Wände kommen: erkannte Raumebenen (AR und, wenn der Browser sie liefert, auch VR) oder der feste virtuelle Raum. */
+  wallSource: 'planes' | 'bounds' | 'touch' | 'virtual' = 'virtual';
+  /** Roomscale-Begrenzung (VR) und Abgleich der Wände durch Berühren mit dem Controller. */
+  bounds = new BoundsTracker();
+  boundsWalls: PlaneData[] = [];
+  wallOffsets: Record<string, number> = {};
+  touchPoints: Vec3[] = [];
+  touchWall: PlaneData | null = null;
+  private boundsPolyKey = '';
+  /** VR ohne Passthrough: erkannte Wände werden eingeblendet; ohne erkannte Wand nach dieser Zeit (s) Rückfall auf den virtuellen Raum. */
+  noWallTimeoutS = 8;
+  private vrPlaneView: THREE.Group | null = null;
+  private planeSig = '';
+  private noWallS = 0;
+  private inVr = false;
   /** Ecke wird gezogen (Größe ändern). Jede Hand darf, aber nur eine gleichzeitig. */
   drag: { corner: Corner; opposite: Vec3; side: 'left' | 'right' } | null = null;
 
@@ -95,22 +113,123 @@ export class M1Placement implements Spike {
     const feats = (session as any).enabledFeatures as string[] | undefined;
     const blend = (session as any).environmentBlendMode as string | undefined;
     const ar = blend ? blend !== 'opaque' : true;
-    if (ar && feats?.includes('plane-detection')) {
+    this.inVr = !ar;
+    this.noWallS = 0;
+    if (!ar) void this.bounds.start(session);
+    if (feats?.includes('plane-detection')) {
       this.mr = new MrWallProvider();
       this.provider = this.mr;
+      this.wallSource = 'planes';
       this.room.visible = false;
-      app.log.log('Wände: erkannte Raumebenen (nur Label "wall" ist platzierbar)');
+      app.log.log(ar ? 'Wände: erkannte Raumebenen (nur Label "wall" ist platzierbar)' : 'Wände (VR): erkannte Raumebenen, als Anzeige eingeblendet (nur Label "wall" ist platzierbar)');
     } else {
-      this.mr = null;
-      this.provider = new StaticWallProvider(virtualRoom());
-      app.log.log('Wände: virtueller Raum' + (ar ? ' (plane-detection fehlt)' : ''));
+      this.useVirtualRoom();
+      app.log.log('Wände: virtueller Raum' + (ar ? ' (plane-detection fehlt)' : ' (VR ohne Raumerkennung)'));
     }
   }
 
-  onSessionEnd(): void {
+  private useVirtualRoom(): void {
     this.mr = null;
     this.provider = new StaticWallProvider(virtualRoom());
+    this.wallSource = 'virtual';
     this.room.visible = true;
+    this.clearPlaneView();
+  }
+
+  private clearPlaneView(): void {
+    if (this.vrPlaneView) { this.vrPlaneView.removeFromParent(); this.vrPlaneView = null; }
+    this.planeSig = '';
+  }
+
+  onSessionEnd(): void {
+    this.inVr = false;
+    this.bounds.stop();
+    this.useVirtualRoom();
+  }
+
+  /** Statische Wände (Begrenzung oder Berührung) als Quelle setzen und in VR anzeigen. */
+  private useStaticWalls(app: App, source: 'bounds' | 'touch', planes: PlaneData[]): void {
+    this.provider = new StaticWallProvider(planes);
+    this.wallSource = source;
+    this.room.visible = false;
+    this.vrPlaneView?.removeFromParent();
+    this.vrPlaneView = buildRoomView(planes);
+    app.scene.add(this.vrPlaneView);
+    this.planeSig = '';
+  }
+
+  private storeKey(): string | null { return this.bounds.polygon ? `kan.wallOffsets.${boundsKey(this.bounds.polygon)}` : null; }
+
+  private rebuildBounds(app: App): void {
+    const poly = this.bounds.polygon!;
+    const key = this.storeKey()!;
+    try { this.wallOffsets = JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { this.wallOffsets = {}; }
+    this.boundsWalls = wallsFromBounds(poly, this.wallOffsets);
+    this.boundsPolyKey = boundsKey(poly);
+    this.useStaticWalls(app, 'bounds', this.boundsWalls);
+    app.log.log(`Wände (VR): Roomscale-Begrenzung (${polygonArea(poly).toFixed(1)} m²), Stationary-Modus wird erkannt, wenn sie fehlt oder kleiner als ${MIN_ROOM_AREA} m² ist. Echte Wand zum Abgleich mit dem Controller berühren und Stick drücken.`);
+  }
+
+  /**
+   * VR: Wandquelle wählen. Rangfolge: erkannte Ebenen (genau) > Roomscale-Begrenzung (Start, durch Berühren abzugleichen) > Berührungen (Wand per Controller gesetzt)
+   * > fester virtueller Raum. Erkannte Ebenen gewinnen jederzeit, auch wenn sie erst später eintreffen.
+   */
+  private updateVrWalls(app: App, dt: number): void {
+    if (!this.inVr) return;
+    const planes = this.mr?.planes ?? [];
+    const havePlaneWalls = planes.some((p) => p.placeable);
+    if (havePlaneWalls) {
+      this.noWallS = 0;
+      if (this.wallSource !== 'planes' && this.mr) { this.provider = this.mr; this.wallSource = 'planes'; this.room.visible = false; this.planeSig = ''; app.log.log('Wände (VR): erkannte Raumebenen'); }
+      const sig = planes.map((p) => `${p.id}${p.label}${p.origin.map((v) => v.toFixed(2)).join(',')}${p.polygon.length}`).join('|');
+      if (sig !== this.planeSig) {
+        this.planeSig = sig;
+        this.vrPlaneView?.removeFromParent();
+        this.vrPlaneView = buildRoomView(planes);
+        app.scene.add(this.vrPlaneView);
+      }
+      return;
+    }
+    this.noWallS += dt;
+    if (this.noWallS <= this.noWallTimeoutS) return;                     // Raumerkennung bekommt Zeit
+    const poly = this.bounds.polygon;
+    if (poly && poly.length >= 3 && polygonArea(poly) >= MIN_ROOM_AREA) {
+      if (this.wallSource !== 'bounds' || this.boundsPolyKey !== boundsKey(poly)) this.rebuildBounds(app);
+    } else if (this.touchWall) {
+      if (this.wallSource !== 'touch') this.useStaticWalls(app, 'touch', [this.touchWall]);
+    } else if (this.wallSource !== 'virtual') {
+      this.useVirtualRoom();
+      app.log.log('Keine Wand erkannt (Raum in den Quest-Einstellungen einrichten) und keine Roomscale-Begrenzung: virtueller Raum. Echte Wand mit dem Controller berühren und Stick drücken, um sie zu setzen.');
+    }
+  }
+
+  /**
+   * Stick-Klick beim Platzieren: Die Controller-Spitze berührt die echte Wand. Begrenzung: nächste Wand dorthin verschieben (wird je Begrenzung
+   * gespeichert). Sonst: Wand durch die Berührung legen (eine Berührung = quer zur Blickrichtung, zwei = Richtung durch beide Punkte).
+   */
+  protected touchRealWall(app: App, tip: Vec3): void {
+    if (!this.inVr || this.poster) return;
+    if (this.wallSource === 'planes') { app.log.log('Wände sind erkannt: kein Abgleich nötig.'); return; }
+    if (this.wallSource === 'bounds') {
+      const pick = pickWall(this.boundsWalls, tip);
+      if (!pick) { app.log.log('Keine Begrenzungswand in der Nähe (näher an die Wand gehen).'); return; }
+      const delta = refineOffset(pick.wall, tip);
+      this.wallOffsets[pick.wall.id] = (this.wallOffsets[pick.wall.id] ?? 0) + delta;
+      const key = this.storeKey();
+      if (key) { try { localStorage.setItem(key, JSON.stringify(this.wallOffsets)); } catch { /* ohne Speicher weiter */ } }
+      this.boundsWalls = wallsFromBounds(this.bounds.polygon!, this.wallOffsets);
+      this.useStaticWalls(app, 'bounds', this.boundsWalls);
+      app.log.log(`Wand abgeglichen: ${(delta * 100).toFixed(0)} cm verschoben (${(this.wallOffsets[pick.wall.id] * 100).toFixed(0)} cm gegenüber der Begrenzung).`);
+    } else {
+      const cam = app.renderer.xr.getCamera(); cam.updateMatrixWorld();
+      const head = tup(new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld));
+      this.touchPoints = this.touchPoints.length >= 2 ? [tip] : [...this.touchPoints, tip];          // dritte Berührung beginnt neu
+      this.touchWall = wallFromTouches(this.touchPoints, head);
+      if (this.touchWall) this.useStaticWalls(app, 'touch', [this.touchWall]);
+      app.log.log(this.touchPoints.length === 1 ? 'Wand gesetzt (quer zur Blickrichtung). Für die genaue Richtung eine zweite Stelle an derselben Wand berühren.' : 'Wand gesetzt (Richtung durch beide Berührungen).');
+    }
+    app.input.pulse(app.input.right, 0.5, 40);
+    app.sfx.once('pin', tip);
   }
 
   update(app: App, dt: number, frame?: XRFrame): void {
@@ -120,6 +239,8 @@ export class M1Placement implements Spike {
       const ref = app.renderer.xr.getReferenceSpace();
       if (ref) this.mr.update(frame, ref);
     }
+    if (frame && this.inVr) { const ref = app.renderer.xr.getReferenceSpace(); if (ref) this.bounds.update(frame, ref); }
+    this.updateVrWalls(app, dt);
     const o = tup(h.origin), d = tup(h.dir);
     const wallHit = h.valid ? this.provider.raycast(o, d) : null;
 
@@ -132,6 +253,7 @@ export class M1Placement implements Spike {
   // ---------------- Platzieren ----------------
 
   protected placing(app: App, h: App['input']['right'], wallHit: (WallHit & { t: number }) | null): void {
+    for (const hd of [app.input.right, app.input.left]) if (hd.valid && hd.pressed('stick')) this.touchRealWall(app, tup(hd.origin));   // Controller-Spitze an die echte Wand + Stick-Klick
     const preview = this.tool.hover(wallHit);
 
     if (h.pressed('b')) {

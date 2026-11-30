@@ -134,6 +134,11 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
 - **Eine Dose zur Zeit** (ersetzt Dual-Wield): Greift die andere Hand eine Dose, geht die erste zurück ins Regal.
 - **Auf dem Quest prüfen:** Fühlt sich „Spitze an die Wand" zum Anheften gut an (2-cm-Grenze, Tempo-Grenze)? Ist die Drehung per Roll nutzbar? Sind die Plattengrößen (60 cm Kante, 40-cm-Radien) angenehm? Doppeltipp: reicht 5 cm / 0,3 m/s, ohne zu oft auszulösen?
 
+## Wand in VR (M1/M4, D33)
+- Rangfolge: erkannte Ebenen → Roomscale-Begrenzung → Berühren → virtueller Raum. Das Log (`Wände (VR): …`) nennt die gewählte Quelle; im Spike steht sie in `wallSource`.
+- **Abgleich (Begrenzung/ohne Ebenen):** Controller-Spitze an die **echte Wand** halten und **Stick drücken** (nur beim Platzieren, bevor ein Poster hängt). Mit Begrenzung wandert die nächste Begrenzungswand dorthin (gespeichert je Begrenzung); ohne Begrenzung entsteht die Wand aus der Berührung, eine zweite Berührung an derselben Wand gibt die Richtung.
+- **Auf dem Quest prüfen:** Liefert der Browser in VR `detectedPlanes` (Quelle „planes")? Liefert er `bounded-floor` (Quelle „bounds") und ab welcher Fläche? Liegt die Begrenzung vor der Wand, und wie genau ist der Abgleich? Fühlt sich das Sprühen an der echten Wand richtig an (Haptik)?
+
 ## Marker-Wand, Mappe und Poster abziehen (M4, XR)
 - **Leere Hand = dicker Marker** (10 mm Strichbreite, Spitze 10 cm vor dem Controller). Er zeichnet nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist und nur innerhalb der Felder (nie auf das Poster). Desktop: Maus auf der Wandebene.
 - **Marker-Wand links vom Poster** (Höhe 1,55 m): drei Felder à 8 cm. Die Füllung ist der Fortschritt (kein Ring), ausgelöst wird erst bei der Schwelle: **Rückgängig/Wiederholen bei 40 %, Speichern bei 80 %**. Danach wird das Feld grün, verblasst und ist wieder frei.

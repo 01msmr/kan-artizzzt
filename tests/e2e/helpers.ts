@@ -46,6 +46,8 @@ export async function openSpike(env: Env, spike: string, opts: { environment?: s
   }, mode, { timeout: 30000 });
   await page.click(`#btns button:has-text("${mode}")`);
   await page.waitForFunction(() => !!(window as any).__kan.app.session, null, { timeout: 30000 });
+  // VR ohne erkannte Wand: sofort der virtuelle Raum (auf dem Gerät wartet der Spike einige Sekunden auf die Raumerkennung)
+  await page.evaluate(() => { const s = (window as any).__kan.spike; if (s && 'noWallTimeoutS' in s) s.noWallTimeoutS = 0; });
   return { page, errors };
 }
 
