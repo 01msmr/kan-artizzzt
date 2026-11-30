@@ -15,6 +15,8 @@ export interface CapDef {
   hex: string;
   /** Wie leicht Farbe läuft (Drips): 0 = nie, 1 = sehr leicht. */
   dripFactor: number;
+  /** Zischen: Mittenfrequenz (Hz), Güte und Lautstärke des Rauschens. Dünne Köpfe hell und leise, dicke tief und laut. */
+  sound: { freq: number; q: number; gain: number };
 }
 
 export const CAPS: readonly CapDef[] = capsJson as CapDef[];

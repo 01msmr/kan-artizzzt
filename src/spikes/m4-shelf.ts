@@ -84,7 +84,8 @@ export class M4Shelf extends M1Placement {
     this.buildShelf(poster);
   }
 
-  protected onPosterRemoved(_app: App): void {
+  protected onPosterRemoved(app: App): void {
+    for (const side of ['left', 'right'] as Side[]) { app.sfx.spray(side, null); app.sfx.rattle(side, null); }
     this.clearShelf();
   }
 
@@ -136,7 +137,7 @@ export class M4Shelf extends M1Placement {
     for (const side of sides) {
       this.handle(app, side, dt, poster);
     }
-    this.updateFalling(dt);
+    this.updateFalling(app, dt);
 
     view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x), sides.map((s) => this.capHover[s]).filter((x): x is string => !!x));
     view.sync();
@@ -191,6 +192,7 @@ export class M4Shelf extends M1Placement {
     const released = !h.held('squeeze');
     if (oc && near && (hc.dwell >= ATTACH_DWELL || released)) {
       this.attachCap(app, oc, hc.capId);
+      app.sfx.once('capClick', [hc.pos.x, hc.pos.y, hc.pos.z]);
       app.input.pulse(h, 0.6, 40); app.input.pulse(this.hand(app, other), 0.6, 40);
       hc.mesh.removeFromParent(); this.heldCap[side] = null;
       return;
@@ -209,6 +211,7 @@ export class M4Shelf extends M1Placement {
     const next = ids[(ids.indexOf(held.can.capId) + dir + ids.length) % ids.length];
     this.attachCap(app, held, next);
     app.input.pulse(this.hand(app, side), 0.3, 25);
+    app.sfx.once('tick', [held.pos.x, held.pos.y, held.pos.z]);
   }
 
   private handle(app: App, side: Side, dt: number, poster: PlacedPoster): void {
@@ -232,6 +235,7 @@ export class M4Shelf extends M1Placement {
         this.heldCap[side] = { capId: def.id, mesh, pos: new THREE.Vector3(h.gripPos.x, h.gripPos.y, h.gripPos.z), dwell: 0 };
         this.capHover[side] = null;
         app.input.pulse(h, 0.4, 40);
+        app.sfx.once('tick', tup(h.gripPos));
         return;
       }
       if (cand && h.pressed('squeeze')) {
@@ -244,6 +248,7 @@ export class M4Shelf extends M1Placement {
           this.held[side] = held;
           this.hover[side] = null;
           app.input.pulse(h, 0.5, 40);
+          app.sfx.once('grab', this.view!.toWorld(cand.pos));
         }
       }
       if (!held) { poster.paint.end(side); return; }
@@ -258,6 +263,8 @@ export class M4Shelf extends M1Placement {
       const sdt = this.fixedShakeDt ?? dt;
       held.accel = held.shake.push(tup(h.gripPos), sdt);
       held.can.shake(held.accel, sdt);
+      // Rasseln: Intensität aus der Beschleunigung, Klang nach Füllstand (leer: hell und klingend)
+      app.sfx.rattle(side, held.accel > 4 ? { intensity: Math.min(1, (held.accel - 4) / 16), fill: held.can.fraction, pos: [held.pos.x, held.pos.y, held.pos.z] } : null);
     } else if (!xr && pt) {
       const n = this.view!.frame.normal;
       held.pos.set(pt[0] + n[0] * 0.08, pt[1] + n[1] * 0.08, pt[2] + n[2] * 0.08);
@@ -284,22 +291,24 @@ export class M4Shelf extends M1Placement {
     const held = this.held[side]!;
     this.held[side] = null;
     this.poster?.paint.end(side);
+    app.sfx.spray(side, null); app.sfx.rattle(side, null);
     const h = this.hand(app, side);
     if (pt) {
       const r = this.shelf!.returnCan(held.can, this.view!.toLocal(pt));
-      if (r.kind === 'slot') { held.mesh.removeFromParent(); app.input.pulse(h, 0.5, 50); return; }
-      if (r.kind === 'bin') { held.mesh.removeFromParent(); this.binned++; app.input.pulse(h, 0.3, 50); return; }
+      if (r.kind === 'slot') { held.mesh.removeFromParent(); app.input.pulse(h, 0.5, 50); app.sfx.once('shelfReturn', pt); return; }
+      if (r.kind === 'bin') { held.mesh.removeFromParent(); this.binned++; app.input.pulse(h, 0.3, 50); app.sfx.once('bin', pt); return; }
     }
     // sonst fällt die Dose (mit der Handgeschwindigkeit)
     this.falling.push({ can: held.can, mesh: held.mesh, pos: held.pos.clone(), vel: held.vel.clone().multiplyScalar(0.8), landed: 0 });
   }
 
-  private updateFalling(dt: number): void {
+  private updateFalling(app: App, dt: number): void {
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i];
       f.vel.y -= 9.81 * dt;
       f.pos.addScaledVector(f.vel, dt);
       if (f.pos.y <= FLOOR_Y) {
+        if (f.landed === 0) app.sfx.once('thud', [f.pos.x, FLOOR_Y, f.pos.z]);          // Aufprall, einmal
         f.pos.y = FLOOR_Y; f.vel.set(0, 0, 0); f.landed += dt;
         f.mesh.rotation.z = Math.PI / 2;
       }
@@ -321,6 +330,13 @@ export class M4Shelf extends M1Placement {
     const trig = h.valid ? h.trigger : 0;
     const tick = held.can.spray(trig, dt, { consumptionScale: CONSUMPTION[this.consumptionIdx].v });
     if (trig > 0.05 && tick.flow <= 0) { app.input.pulse(h, 0.05, 20); } // leer: nur Zischen
+
+    // Zischen: Lautstärke folgt Druck und Durchmischung, Klang dem Kopf. Leer: nur Treibgas (luftig, leise). Wenig Druck/ungeschüttelt: Spucken.
+    if (trig > 0.05) {
+      const snd = capById(held.can.capId).sound;
+      const air = held.can.empty || tick.flow <= 0;
+      app.sfx.spray(side, { level: air ? trig : tick.flow, freq: snd.freq, q: snd.q, gain: snd.gain, sputter: !air && tick.stutter ? 0.7 : 0, air, pos: tup(h.origin) });
+    } else app.sfx.spray(side, null);
 
     if (trig < 0.05 || tick.flow <= 0) { poster.paint.end(side); return; }
 

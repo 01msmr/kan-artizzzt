@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LogPanel } from './logpanel';
 import { Input } from './input';
+import { WebAudioSfx, type Sfx } from './sfx';
 
 export interface Spike {
   title: string;
@@ -21,6 +22,8 @@ export class App {
   readonly camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 50);
   readonly log = new LogPanel();
   readonly input: Input;
+  /** Ton: Spikes melden Ereignisse, die Wiedergabe ist räumlich. Tests können eine `RecordingSfx` einsetzen. */
+  sfx: Sfx = new WebAudioSfx();
   session: XRSession | null = null;
   perf = { fps: 0, ms: 0 };
   private lastT = 0;
@@ -39,6 +42,9 @@ export class App {
     this.camera.lookAt(0, 1.4, -1.5);
     this.input = new Input(this.renderer, this.camera, this.scene);
     this.log.title = spike.title;
+    // Browser starten Ton erst nach einer Nutzergeste: erste Berührung am Desktop, "Enter AR/VR" in enter()
+    addEventListener('pointerdown', () => this.sfx.resume(), { once: true });
+    addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'm') { this.sfx.muted = !this.sfx.muted; this.log.log(this.sfx.muted ? 'Ton aus (M)' : 'Ton an (M)'); } });
     addEventListener('resize', () => {
       this.camera.aspect = innerWidth / innerHeight;
       this.camera.updateProjectionMatrix();
@@ -89,13 +95,18 @@ export class App {
     const avg = this.ms.reduce((a, b) => a + b, 0) / this.ms.length;
     this.perf = { fps: 1000 / avg, ms: avg };
     this.input.update();
+    const cam = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
+    cam.updateMatrixWorld();
+    this.sfx.setListener(cam.matrixWorld.elements);
     this.spike.update(this, dt, frame);
+    this.sfx.update(dt);
     this.log.tick(time);
     this.renderer.render(this.scene, this.camera);
     this.input.endFrame();
   }
 
   private async enter(mode: 'immersive-ar' | 'immersive-vr'): Promise<void> {
+    this.sfx.resume();               // Klick = Nutzergeste
     try {
       const session = await navigator.xr!.requestSession(mode, {
         requiredFeatures: ['local-floor'],

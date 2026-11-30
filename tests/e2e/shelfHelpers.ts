@@ -14,10 +14,11 @@ export const ctl = (page: Page, hand: Hand, fn: string, ...args: unknown[]) =>
   page.evaluate(([h, f, a]) => (window as any).__iwer.device.controllers[h as string][f as string](...(a as unknown[])), [hand, fn, args] as const);
 
 /** Poster an die Rückwand hängen, Regal entsteht rechts daneben. */
-export async function setup(env: Env, spike = 'm4'): Promise<{ page: Page; errors: string[] }> {
+export async function setup(env: Env, spike = 'm4', before?: (page: Page) => Promise<void>): Promise<{ page: Page; errors: string[] }> {
   const o = await openSpike(env, spike, { mode: 'VR' });
   const page = o.page;
   await frames(page, 5);
+  if (before) await before(page);
   await aimController(page, 'right', [0, 1.4, 0], [-0.5, 1.8, -4.5]); await frames(page, 3); await press(page, 'trigger');
   await aimController(page, 'right', [0, 1.4, 0], [0.5, 1.0, -4.5]); await frames(page, 3); await press(page, 'trigger');
   return o;

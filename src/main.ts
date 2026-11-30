@@ -5,6 +5,7 @@ import { hashRoute } from './common/params';
 import { PosterStore } from './poster/store';
 import * as pngIO from './poster/pngIO';
 import * as cone from './common/cone';
+import * as sfx from './common/sfx';
 import * as posterIO from './poster/posterIO';
 
 const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<Spike> }> = {
@@ -31,7 +32,7 @@ if (id === 'gallery') {
 } else if (SPIKES[id]) {
   SPIKES[id].load().then((spike) => {
     const app = new App(spike);
-    (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, cone, store: { PosterStore } }; // Test-Hook (tests/e2e)
+    (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, cone, sfx, store: { PosterStore } }; // Test-Hook (tests/e2e)
     return app.start();
   });
 } else {
