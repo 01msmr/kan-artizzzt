@@ -134,7 +134,7 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
 
 ## Dose in der Hand (D32)
 - Die Dose steht **aufrecht** in der Hand, die **Düse zeigt nach vorn**, der **Sprühkopf liegt dort, wo dein Zeigefinger auf dem Trigger ruht**. Der Sprühstrahl beginnt an der Düsenöffnung. Das Etikett mit dem Füllstandsfenster zeigt zu dir.
-- **Auf dem Quest prüfen und ggf. abstimmen** (`CAN_NOZZLE_OFFSET` in `src/spikes/m4-shelf.ts`, Strahlsystem x/y/z in Metern, Standard 0 / −0,035 / +0,05): Sitzt der Sprühkopf unter dem Zeigefinger? Passt die Neigung der Dose zur Handhaltung (Achse = Controller-Oben)? Fühlt sich der Abstand der Düse zum Treffpunkt richtig an?
+- **Auf dem Quest prüfen und ggf. abstimmen** (`CAN_NOZZLE_OFFSET` in `src/spikes/m4-shelf.ts`, Strahlsystem x/y/z in Metern, Standard 0 / −0,035 / +0,05): Sitzt der Sprühkopf unter dem Zeigefinger? Passt die Neigung der Dose zur Handhaltung (Griff = Dosenachse, Düse sprüht seitlich in Zeigefingerrichtung; `canAxisTiltDeg`, Testanzeige „Controller anzeigen“ im Menü oder `?ctrl`)? Fühlt sich der Abstand der Düse zum Treffpunkt richtig an?
 - **Schutzkappe:** sitzt nur auf noch nie benutzten Dosen im Regal; wer eine Dose genommen hat, stellt sie später ohne Kappe zurück. **Düse:** zeigt nach dem Sprühen Reste der Lackfarbe (ab ca. 8 ml deckend), das erkennt man an der Farbe, auch wenn die Dose im Regal steht.
 - Der Zielstrahl ist nur noch sichtbar beim Platzieren/Größe ziehen (unbemaltes Poster) und am Menü.
 
