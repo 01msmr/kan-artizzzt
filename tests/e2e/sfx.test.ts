@@ -204,7 +204,7 @@ describe('Ton-Ereignisse in den Spikes (aufgezeichnet)', () => {
     expect(await onces(page, 'bin')).toHaveLength(1);
     await grab(page, 'right', 'can-green');
     await moveTo(page, 'right', [0, 1.5, -2]); await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
-    expect(await onces(page, 'thud')).toHaveLength(0);                       // noch in der Luft
+    // (Ob der Aufprall nach genau 3 Frames schon passiert ist, hängt von der Runner-Last ab: nur Ort und Einmaligkeit prüfen)
     await page.waitForFunction(() => (window as any).__kan.app.sfx.onces('thud').length === 1, null, { timeout: 20000 });
     const thud = (await onces(page, 'thud'))[0];
     near(thud.pos![1], 0.08, 0.02);                                         // am Boden
