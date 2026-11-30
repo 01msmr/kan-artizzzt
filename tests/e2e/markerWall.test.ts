@@ -149,3 +149,67 @@ describe('Marker-Wand', () => {
     expect(await spike<number>(page, 's.shelf.binRadius')).toBeGreaterThanOrEqual(0.3);
   });
 });
+
+describe('Marker-Skalen', () => {
+  const scaleRow = (id: string) => ({ volume: -0.12, consumption: -0.19, scarcity: -0.26 }[id]!);
+  /** Marker über eine Skala ziehen: von fromU nach toU (0..1 über die Breite 0,30 m), bleibt am Ende abgesetzt. */
+  async function drag(page: Page, id: string, fromU: number, toU: number, up = true): Promise<void> {
+    const w = await wallPos(page);
+    const y = w.y + scaleRow(id), tipZ = w.z + 0.01;
+    const x = (u: number) => w.x - 0.15 + 0.3 * u;
+    await aimController(page, 'right', [x(fromU), y, tipZ + 0.1], [x(fromU), y, tipZ - 1]); await frames(page, 2);
+    await trigger(page, 'right', 1); await frames(page, 2);
+    await aimController(page, 'right', [x(toU), y, tipZ + 0.1], [x(toU), y, tipZ - 1]); await frames(page, 3);
+    if (up) { await trigger(page, 'right', 0); await frames(page, 3); }
+  }
+  const sfxState = (page: Page) => page.evaluate(() => { const s = (window as any).__kan.app.sfx; return { vol: s.volume as number, muted: s.muted as boolean }; });
+
+  it('Ton: Marker über die Skala stellt die Lautstärke ein, ganz links = aus', async () => {
+    const { page, errors } = await setup(env, 'm4');
+    await frames(page, 3);
+    await drag(page, 'volume', 0.05, 0.5);
+    let st = await sfxState(page);
+    expect(st.muted).toBe(false); expect(st.vol).toBeCloseTo(0.5, 5);
+    expect(await spike<number>(page, "s.markerWall.scale('volume').value")).toBe(5);
+    await drag(page, 'volume', 0.5, 1);
+    expect((await sfxState(page)).vol).toBeCloseTo(1, 5);
+    await drag(page, 'volume', 1, 0);
+    st = await sfxState(page);
+    expect(st.muted).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it('Verbrauch und Vorrat werden erst beim Absetzen übernommen; Vorrat baut das Regal neu', async () => {
+    const { page } = await setup(env, 'm4');
+    await frames(page, 3);
+    expect(await spike<number>(page, 's.consumptionIdx')).toBe(0);
+    await drag(page, 'consumption', 0.02, 1, false);                       // gezogen, noch nicht abgesetzt
+    expect(await spike<number>(page, 's.consumptionIdx')).toBe(0);
+    expect(await spike<number>(page, "s.markerWall.scale('consumption').shown")).toBe(2);
+    await trigger(page, 'right', 0); await frames(page, 3);
+    expect(await spike<number>(page, 's.consumptionIdx')).toBe(2);         // Test 25x
+    await drag(page, 'consumption', 1, 0.5);
+    expect(await spike<number>(page, 's.consumptionIdx')).toBe(0);         // echt 1x
+    expect(await spike<boolean>(page, 's.shelf.replenish')).toBe(true);
+    await drag(page, 'scarcity', 0.05, 0.95);
+    expect(await spike<boolean>(page, 's.scarcity')).toBe(true);
+    expect(await spike<boolean>(page, 's.shelf.replenish')).toBe(false);
+    expect(await spike<number>(page, "s.markerWall.scale('scarcity').value")).toBe(1);   // Skala zeigt den neuen Zustand
+  });
+
+  it('Skala zeigt Änderungen aus dem Handgelenk-Menü, und ein Strich, der außerhalb beginnt, erfasst sie nicht', async () => {
+    const { page } = await setup(env, 'm4');
+    await frames(page, 3);
+    await page.evaluate(() => { const a = (window as any).__kan.app; a.menuItems().find((i: any) => i.id === 'scarcity').onPress(); });
+    await frames(page, 3);
+    expect(await spike<number>(page, "s.markerWall.scale('scarcity').value")).toBe(1);
+    // Strich beginnt auf einem Feld und läuft in die Skala: die Skala bleibt unberührt
+    const w = await wallPos(page);
+    const tipZ = w.z + 0.01;
+    await aimController(page, 'right', [w.x, w.y, tipZ + 0.1], [w.x, w.y, tipZ - 1]); await frames(page, 2);
+    await trigger(page, 'right', 1); await frames(page, 2);
+    await aimController(page, 'right', [w.x - 0.14, w.y + scaleRow('volume'), tipZ + 0.1], [w.x - 0.14, w.y + scaleRow('volume'), tipZ - 1]); await frames(page, 3);
+    await trigger(page, 'right', 0); await frames(page, 3);
+    expect(await spike<boolean>(page, "s.markerWall.scale('volume').pending === null && s.markerWall.scale('volume').value > 0")).toBe(true);
+  });
+});

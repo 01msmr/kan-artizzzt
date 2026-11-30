@@ -11,7 +11,7 @@ import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
 import { colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
-import { MarkerWall, type FieldDef, type V2 } from '../core/markerWall';
+import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
 import { toUV } from '../core/posterMath';
 import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerWallView';
 import { M1Placement } from './m1-placement';
@@ -54,7 +54,14 @@ const FIELDS: FieldDef[] = [
   { id: 'redo', label: 'Weiter', x: 0.11, y: 0, size: 0.08, threshold: 0.4 },
 ];
 const tup = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
-
+/** Intensitäts-Skalen unter den Feldern (Marker darüberziehen). Reihenfolge der Stufen: schwach → stark. */
+const SCALES: ScaleDef[] = [
+  { id: 'volume', label: 'Ton', x: 0, y: -0.12, w: 0.3, h: 0.06, labels: Array.from({ length: 11 }, (_, i) => (i === 0 ? 'aus' : `${i * 10} %`)) },
+  { id: 'consumption', label: 'Verbrauch', x: 0, y: -0.19, w: 0.3, h: 0.06, labels: ['Spaß 0,5×', 'echt 1×', 'Test 25×'] },
+  { id: 'scarcity', label: 'Vorrat', x: 0, y: -0.26, w: 0.3, h: 0.06, labels: ['unbegrenzt', 'knapp'] },
+];
+/** Stufe der Skala „Verbrauch" → Index in CONSUMPTION (dort: echt, Spaß, Test). */
+const CONSUMPTION_BY_STEP = [1, 0, 2];
 /**
  * M4/M5: Wandregal neben dem Poster, Dosen greifen (Grip halten), Farbe = andere Dose. Beide Hände können je eine Dose halten.
  * Dosen haben echte Füllmenge (400 ml), müssen geschüttelt werden, spucken bei wenig Druck und gehen leer. Leere Dosen kommen in den Eimer.
@@ -70,7 +77,7 @@ export class M4Shelf extends M1Placement {
     'A: Rückgängig · Stick-Klick rechts: Wiederholen. Zu viel Farbe an einer Stelle läuft als Drip nach unten',
     'Köpfe: Dose in der einen Hand, Grip an einem Kopf auf dem unteren Brett mit der anderen, Kopf an die Düse halten = aufstecken',
     'Schnellwechsel: Thumbstick links/rechts (Desktop: Q/E) wechselt den Kopf der gehaltenen Dose · Fan: Controller drehen dreht den Fächer',
-    'Linke Hand: Menü am Handgelenk ansehen (Verbrauch, Knappheit), Strahl + Trigger; linkes X wechselt Menü/Log',
+    'Skalen unter den Feldern (Ton, Verbrauch, Vorrat): Marker darüberziehen, Füllung = Wert, abgesetzt wird er übernommen. Handgelenk-Menü (ansehen, Strahl + Trigger; linkes X: Menü/Log) bleibt als Fallback',
     'Stick nach oben (rechts): Poster in die Galerie speichern (auch beim Entfernen). Galerie, Download, Fortsetzen: Seite #gallery',
   ];
 
@@ -250,17 +257,56 @@ export class M4Shelf extends M1Placement {
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), xr ? new THREE.Vector3(-d[0], -d[1], -d[2]) : new THREE.Vector3(f.normal[0], f.normal[1], f.normal[2]));
 
     const drawing = h.valid && h.trigger > 0.3 && Math.abs(dist) <= MARKER_DRAW_DIST;
-    if (!drawing) { this.markerLast[side] = null; return; }
+    if (!drawing) {
+      if (this.markerLast[side]) this.finishScale(app, h);        // Marker abgesetzt: gezogene Skala übernehmen
+      this.markerLast[side] = null;
+      return;
+    }
     const loc = view.toLocal(tip);
     const cur: V2 = [loc[0], loc[1]];
+    const first = this.markerLast[side] === null;
     const last = this.markerLast[side] ?? cur;
     this.markerLast[side] = cur;
-    const fired = wall.stroke(last, cur, MARKER_WIDTH_M / 2);
+    const touched = first || wall.activeScale ? wall.touch(cur) : null;      // eine Skala wird nur von einem Strich erfasst, der auf ihr beginnt
+    if (touched) { app.input.pulse(h, 0.25, 15); this.applyScale(app, touched.id, touched.value, false); }
+    const fired = wall.activeScale ? [] : wall.stroke(last, cur, MARKER_WIDTH_M / 2);
     if (wall.fieldAt(cur, 0.002)) app.input.pulse(h, 0.12, 20);
     for (const id of fired) {
       app.input.pulse(h, 0.6, 60);
       this.runField(app, id, tup(h.origin));
     }
+  }
+
+  private finishScale(app: App, h: ReturnType<M4Shelf['hand']>): void {
+    const r = this.markerWall?.release();
+    if (!r) return;
+    app.input.pulse(h, 0.5, 40);
+    this.applyScale(app, r.id, r.value, true);
+  }
+
+  /** Skalenwert anwenden. Lautstärke sofort (mit Tick zum Hören), alles andere erst beim Absetzen (Vorrat baut das Regal neu). */
+  private applyScale(app: App, id: string, value: number, final: boolean): void {
+    if (id === 'volume') {
+      app.sfx.muted = value === 0;
+      if (value > 0) app.sfx.volume = value / 10;
+      if (value > 0 || final) app.sfx.once('tick');
+      return;
+    }
+    if (!final) return;
+    if (id === 'consumption') this.consumptionIdx = CONSUMPTION_BY_STEP[value] ?? 0;
+    else if (id === 'scarcity') {
+      const next = value === 1;
+      if (next !== this.scarcity && this.poster) { this.scarcity = next; this.buildShelf(this.poster); }
+    }
+  }
+
+  /** Skalen zeigen den tatsächlichen Zustand, auch wenn er anderswo (Handgelenk-Menü) geändert wurde. */
+  private syncScales(app: App): void {
+    const w = this.markerWall;
+    if (!w) return;
+    w.setValue('volume', app.sfx.muted ? 0 : Math.round(app.sfx.volume * 10));
+    w.setValue('consumption', Math.max(0, CONSUMPTION_BY_STEP.indexOf(this.consumptionIdx)));
+    w.setValue('scarcity', this.scarcity ? 1 : 0);
   }
 
   private runField(app: App, id: string, at: Vec3): void {
@@ -299,9 +345,9 @@ export class M4Shelf extends M1Placement {
     // Marker-Wand links vom Poster, darunter die Mappe
     const wAlong = -(r.width / 2 + SHELF_GAP + 0.2);
     const wBase = [0, 1, 2].map((i) => r.center[i] + r.right[i] * wAlong + r.normal[i] * 0.003) as unknown as Vec3;
-    this.markerWall = new MarkerWall(FIELDS);
+    this.markerWall = new MarkerWall(FIELDS, SCALES);
     this.wallView?.dispose();
-    this.wallView = new MarkerWallView(this.markerWall, { origin: [wBase[0], WALL_ORIGIN_Y, wBase[2]], right: r.right, up: [0, 1, 0], normal: r.normal }, [0, -0.38, 0]);
+    this.wallView = new MarkerWallView(this.markerWall, { origin: [wBase[0], WALL_ORIGIN_Y, wBase[2]], right: r.right, up: [0, 1, 0], normal: r.normal }, [0, -0.58, 0]);
     this.sceneRef.add(this.wallView.group);
   }
 
@@ -333,6 +379,7 @@ export class M4Shelf extends M1Placement {
     this.updatePosterMotion(app, dt);
     if (!this.poster) return;
     this.markerWall?.tick(dt);
+    this.syncScales(app);
 
     const sides: Side[] = app.renderer.xr.isPresenting ? ['left', 'right'] : ['right'];
     for (const side of sides) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipSegment, DONE_HOLD_S, MarkerWall, type FieldDef } from './markerWall';
+import { clipSegment, DONE_HOLD_S, MarkerWall, type FieldDef, type ScaleDef } from './markerWall';
 
 const def = (id: string, x: number, th: number): FieldDef => ({ id, label: id, x, y: 0, size: 0.07, threshold: th });
 const R = 0.005;   // 10-mm-Marker
@@ -67,5 +67,59 @@ describe('MarkerWall', () => {
     expect(clipSegment([-1, 0], [1, 0], 0.5)).toEqual([[-0.5, 0], [0.5, 0]]);
     expect(clipSegment([-1, 2], [1, 2], 0.5)).toBeNull();
     expect(clipSegment([0.1, 0.1], [0.2, 0.2], 0.5)).toEqual([[0.1, 0.1], [0.2, 0.2]]);
+  });
+});
+
+describe('Skalen', () => {
+  const vol: ScaleDef = { id: 'volume', label: 'Ton', x: 0, y: -0.2, w: 0.3, h: 0.06, labels: Array.from({ length: 11 }, (_, i) => `${i * 10} %`) };
+  const sc3: ScaleDef = { id: 'mode', label: 'Verbrauch', x: 0, y: -0.3, w: 0.3, h: 0.06, labels: ['Spaß', 'Real', 'Test'] };
+
+  it('Stufe folgt der x-Position, begrenzt an den Enden', () => {
+    const w = new MarkerWall([], [vol, sc3]);
+    const s = w.scale('volume')!;
+    expect(s.stepAt(-0.15)).toBe(0); expect(s.stepAt(0.15)).toBe(10); expect(s.stepAt(0)).toBe(5);
+    expect(s.stepAt(-1)).toBe(0); expect(s.stepAt(1)).toBe(10);
+    expect(w.scale('mode')!.stepAt(0.01)).toBe(1);
+  });
+
+  it('Ziehen setzt den Wert erst beim Absetzen fest; Änderungen werden einmal gemeldet', () => {
+    const w = new MarkerWall([], [vol]);
+    expect(w.touch([-0.14, -0.2])).toEqual({ id: 'volume', value: 0 });
+    expect(w.touch([-0.145, -0.2])).toBeNull();                     // gleiche Stufe
+    expect(w.touch([0.15, -0.2])).toEqual({ id: 'volume', value: 10 });
+    expect(w.scale('volume')!.value).toBe(0);                        // noch nicht übernommen
+    expect(w.scale('volume')!.shown).toBe(10);
+    expect(w.release()).toEqual({ id: 'volume', value: 10 });
+    expect(w.scale('volume')!.value).toBe(10);
+    expect(w.scale('volume')!.pending).toBeNull();
+    expect(w.release()).toBeNull();
+  });
+
+  it('Strich bleibt an der Skala, auch wenn er etwas danebenliegt; weit weg wird ignoriert', () => {
+    const w = new MarkerWall([], [vol]);
+    w.touch([-0.1, -0.2]);
+    expect(w.touch([0.1, -0.2 + 0.05])).not.toBeNull();              // 5 cm daneben, innerhalb der Toleranz
+    expect(w.touch([-0.1, -0.2 + 0.2])).toBeNull();                  // 20 cm weg: ignorieren
+    expect(w.scale('volume')!.shown).toBe(8);
+  });
+
+  it('Strich, der außerhalb beginnt, erfasst keine Skala; zurück auf den alten Wert gezogen meldet nichts', () => {
+    const w = new MarkerWall([], [vol]);
+    expect(w.touch([0, 0.5])).toBeNull();
+    expect(w.activeScale).toBeNull();
+    w.setValue('volume', 7);
+    w.touch([0.09, -0.2]);                                           // Stufe 8
+    w.touch([0.06, -0.2]);                                           // Stufe 7 = alter Wert
+    expect(w.release()).toBeNull();
+  });
+
+  it('setValue überschreibt nicht während des Ziehens', () => {
+    const w = new MarkerWall([], [vol]);
+    w.touch([0.15, -0.2]);
+    w.setValue('volume', 2);
+    expect(w.scale('volume')!.value).toBe(0);
+    w.release();
+    w.setValue('volume', 2);
+    expect(w.scale('volume')!.value).toBe(2);
   });
 });
