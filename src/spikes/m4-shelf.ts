@@ -946,6 +946,11 @@ export class M4Shelf extends M1Placement {
     L.setStatus('Linke Dose', this.describe(this.held.left));
     L.setStatus('Rechte Dose', this.describe(this.held.right));
     L.setStatus('Verbrauch', CONSUMPTION[this.consumptionIdx].name);
+    L.setStatus('Frame', `${app.perf.ms.toFixed(1)} ms (${app.perf.fps.toFixed(0)} fps) · Update ${app.perf.updateMs.toFixed(1)} · Render-JS ${app.perf.renderMs.toFixed(1)} ms`);
+    if (this.poster) {
+      const m = this.poster.paint.memory(), mb = (b: number) => (b / 1048576).toFixed(1);
+      L.setStatus('Speicher', `${this.poster.painter.width}×${this.poster.painter.height} px · Poster ${mb(m.paint)} + Skizze ${mb(m.sketch)} + Zwischen ${mb(m.scratch)} + Ebenen ${mb(m.layers)} + Checkpoint ${mb(m.checkpoints)} = ${mb(m.total)} MB · Mips ${this.poster.painter.mipUpdates}×`);
+    }
     const pt = this.poster?.painter;
     if (pt) L.setStatus('Tröpfchen', `${pt.dropletsLastFlush}/Frame · CPU ${pt.dropGenMs.toFixed(2)} ms${pt.hasGpuTimer ? ` · GPU ${pt.gpuMs.toFixed(2)} ms` : ''}`);
     const stock = this.shelf ? (this.shelf.replenish ? 'unbegrenzt' : `${palette.reduce((n, p) => n + this.shelf!.remainingStock(p.id), 0)} Dosen`) : '-';

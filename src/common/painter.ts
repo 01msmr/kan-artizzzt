@@ -210,13 +210,28 @@ export class SegmentPainter {
   lastSeed = 0;
   private timer: any = null;
   private queries: any[] = [];
+  /** Mipmaps der Anzeigetextur (siehe Konstruktor). */
+  readonly mipEnabled: boolean;
+  mipEvery = 4;
+  /** Wie oft die Mipmaps neu berechnet wurden (Messung). */
+  mipUpdates = 0;
+  private mipDirty = false;
+  private mipCounter = 0;
+  private mipIdle = 0;
+  private mipScene = new THREE.Scene();
 
-  constructor(private renderer: THREE.WebGLRenderer, readonly width: number, readonly height: number, readonly maxSegments = 8192) {
+  /**
+   * `mipmaps`: Die Anzeigetextur bekommt Mipmaps und anisotrope Filterung (ruhiges Bild bei Abstand und flachem Blickwinkel). Sie werden nicht
+   * bei jedem Flush neu berechnet (kostet), sondern höchstens jeden `mipEvery`-ten und einmal kurz nach dem letzten Malen (`tick`).
+   */
+  constructor(private renderer: THREE.WebGLRenderer, readonly width: number, readonly height: number, readonly maxSegments = 8192, opts: { mipmaps?: boolean } = {}) {
+    this.mipEnabled = !!opts.mipmaps;
     this.rt = new THREE.WebGLRenderTarget(width, height, {
       format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
-      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
-      depthBuffer: false, stencilBuffer: false, generateMipmaps: false,
+      minFilter: this.mipEnabled ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, magFilter: THREE.LinearFilter,
+      depthBuffer: false, stencilBuffer: false, generateMipmaps: this.mipEnabled,           // true: Speicher für alle Stufen anlegen
     });
+    if (this.mipEnabled) this.rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     this.seg = new Float32Array(maxSegments * 4);
     this.rad = new Float32Array(maxSegments * 4);
     this.col = new Float32Array(maxSegments * 3);
@@ -269,6 +284,7 @@ export class SegmentPainter {
     const gl = renderer.getContext() as WebGL2RenderingContext;
     this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.clear();
+    if (this.mipEnabled) this.rt.texture.generateMipmaps = false;                     // ab jetzt nur gezielt (updateMips)
   }
 
   dispose(): void {
@@ -279,6 +295,33 @@ export class SegmentPainter {
     this.dropMat.dispose();
     this.layerOps?.crop.dispose(); this.layerOps?.draw.dispose();
   }
+
+  /** Mipmaps neu berechnen: ein leerer Render in die Textur löst die Berechnung aus. */
+  private updateMips(): void {
+    if (!this.mipEnabled) return;
+    const t = this.rt.texture;
+    t.generateMipmaps = true;
+    this.withTarget(this.rt, () => this.renderer.render(this.mipScene, this.cam));
+    t.generateMipmaps = false;
+    this.mipDirty = false; this.mipUpdates++;
+  }
+
+  /** Die Textur hat sich geändert: Mipmaps beizeiten nachziehen (jeden `mipEvery`-ten Flush, sonst im Leerlauf). */
+  private noteChanged(): void {
+    if (!this.mipEnabled) return;
+    this.mipDirty = true; this.mipIdle = 0;
+    if (++this.mipCounter % this.mipEvery === 0) this.updateMips();
+  }
+
+  /** Einmal pro Frame: Kurz nach dem letzten Malen die Mipmaps abschließen. */
+  tick(dt: number): void {
+    if (!this.mipDirty) return;
+    this.mipIdle += dt;
+    if (this.mipIdle > 0.25) this.updateMips();
+  }
+
+  /** Geschätzter Speicher der Anzeigetextur (Bytes), mit Mipmaps ca. +33 %. */
+  get textureBytes(): number { return Math.round(this.width * this.height * 4 * (this.mipEnabled ? 4 / 3 : 1)); }
 
   get hasGpuTimer(): boolean { return !!this.timer; }
   get pending(): number { return this.count; }
@@ -306,7 +349,7 @@ export class SegmentPainter {
     r.clear(true, false, false);
     r.setRenderTarget(prevRT);
     r.setClearColor(prevColor, prevAlpha);
-    if (target === this.rt) { this.count = 0; this.dropBuf.clear(); this.dropRuns.length = 0; this.lastKind = null; }
+    if (target === this.rt) { this.count = 0; this.dropBuf.clear(); this.dropRuns.length = 0; this.lastKind = null; this.noteChanged(); }
   }
 
   /** Pixel aus einem anderen Ziel gleicher Größe übernehmen (ohne Blending), z. B. Checkpoint → Canvas. */
@@ -330,6 +373,7 @@ export class SegmentPainter {
     r.setRenderTarget(this.rt);
     r.render(this.blit.scene, this.cam);
     r.setRenderTarget(prevRT); r.autoClear = autoClear; r.xr.enabled = xrWas;
+    this.noteChanged();
   }
 
   add(s: Segment): boolean {
@@ -393,8 +437,9 @@ export class SegmentPainter {
     const layer = this.pendingLayer;
     this.pendingLayer = null;
     const targets = layer && target === this.rt ? [target, layer] : [target];     // Strich-Ebene: derselbe Inhalt zusätzlich in die Ebene
-    if (this.dropBuf.count > 0) this.flushDroplets(targets);
-    if (this.count === 0) { this.segmentsLastFlush = 0; return; }
+    const hadDrops = this.dropBuf.count > 0;
+    if (hadDrops) this.flushDroplets(targets);
+    if (this.count === 0) { this.segmentsLastFlush = 0; if (hadDrops && target === this.rt) this.noteChanged(); return; }
     for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.count * a.itemSize); a.needsUpdate = true; }
     this.geo.instanceCount = this.count;
     const r = this.renderer;
@@ -419,6 +464,7 @@ export class SegmentPainter {
     r.xr.enabled = xrWas;
     this.segmentsLastFlush = this.count;
     this.count = 0;
+    if (target === this.rt) this.noteChanged();
   }
 
   // ---------------- Ebenen (Undo) ----------------
@@ -498,6 +544,7 @@ export class SegmentPainter {
     o.draw.uniforms.uRect.value.set(x, y, layer.width, layer.height);
     o.draw.uniforms.uSize.value.set(target.width, target.height);
     this.withTarget(target, () => this.renderer.render(o.scene, this.cam));
+    if (target === this.rt) this.noteChanged();
   }
 
   /** Zeichenfläche für ein anderes Ziel umstellen (kompakte Ebene beim Nachzeichnen von Drips). */

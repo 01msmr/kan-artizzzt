@@ -17,7 +17,7 @@ export class Poster {
               center: THREE.Vector3, baseTexture?: THREE.Texture) {
     const pxHeight = Math.round((pxWidth * height) / width);
     this.pxPerM = pxWidth / width;
-    this.painter = new SegmentPainter(renderer, pxWidth, pxHeight);
+    this.painter = new SegmentPainter(renderer, pxWidth, pxHeight, 8192, { mipmaps: true });   // wie das echte Poster: Mipmaps + Anisotropie mitmessen
     this.group.position.copy(center);
 
     const paper = new THREE.Mesh(

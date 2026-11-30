@@ -32,7 +32,8 @@ export class App {
   /** Ton: Spikes melden Ereignisse, die Wiedergabe ist räumlich. Tests können eine `RecordingSfx` einsetzen. */
   sfx: Sfx = new WebAudioSfx();
   session: XRSession | null = null;
-  perf = { fps: 0, ms: 0 };
+  /** Frame-Zeiten: gesamt (gleitend), Spike-Update (JS) und Render-Aufruf (JS-Seite), jeweils in ms. */
+  perf = { fps: 0, ms: 0, updateMs: 0, renderMs: 0 };
   private lastT = 0;
   private ms: number[] = [];
   private panelAttached = false;
@@ -163,7 +164,7 @@ export class App {
     this.ms.push(dt * 1000);
     if (this.ms.length > 90) this.ms.shift();
     const avg = this.ms.reduce((a, b) => a + b, 0) / this.ms.length;
-    this.perf = { fps: 1000 / avg, ms: avg };
+    this.perf.fps = 1000 / avg; this.perf.ms = avg;
     this.input.update();
     this.updateMenu();
     this.input.resolveCapture();
@@ -171,10 +172,15 @@ export class App {
     const cam = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
     cam.updateMatrixWorld();
     this.sfx.setListener(cam.matrixWorld.elements);
+    const t0 = performance.now();
     this.spike.update(this, dt, frame);
     this.sfx.update(dt);
     this.log.tick(time);
+    const t1 = performance.now();
     this.renderer.render(this.scene, this.camera);
+    const t2 = performance.now();
+    this.perf.updateMs = this.perf.updateMs * 0.9 + (t1 - t0) * 0.1;
+    this.perf.renderMs = this.perf.renderMs * 0.9 + (t2 - t1) * 0.1;
     this.input.endFrame();
   }
 

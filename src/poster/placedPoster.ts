@@ -94,9 +94,9 @@ export class PlacedPoster {
     const { width, height } = this.rect;
     this.pxPerM = Math.min(MAX_PX_PER_M, MAX_TEX / Math.max(width, height));
     this.paint?.dispose();     // gibt auch den Painter frei
-    this.painter = new SegmentPainter(this.renderer, Math.max(16, Math.round(width * this.pxPerM)), Math.max(16, Math.round(height * this.pxPerM)));
+    this.painter = new SegmentPainter(this.renderer, Math.max(16, Math.round(width * this.pxPerM)), Math.max(16, Math.round(height * this.pxPerM)), 8192, { mipmaps: true });
     this.painter.pxPerM = this.pxPerM;
-    this.sketchPainter = new SegmentPainter(this.renderer, this.painter.width, this.painter.height);
+    this.sketchPainter = new SegmentPainter(this.renderer, this.painter.width, this.painter.height, 8192, { mipmaps: true });
     this.sketchPainter.pxPerM = this.pxPerM;
     this.paint = new PaintSession(this.painter, this.pxPerM, { sketch: this.sketchPainter });
     const sm = this.sketchMesh.material as THREE.MeshBasicMaterial;

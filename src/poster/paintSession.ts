@@ -54,6 +54,18 @@ export class PaintSession {
     this.cellArea = DEFAULT_DRIP.cellPx * DEFAULT_DRIP.cellPx;
   }
 
+  /** Zwischenebenen, die angelegt wurden (Pool + gerade benutzte). */
+  private scratchMade = 0;
+
+  /** Grafikspeicher des Posters in Bytes: Anzeigetexturen, Zwischenebenen, Undo-Ebenen und Checkpoints. */
+  memory(): { paint: number; sketch: number; scratch: number; layers: number; checkpoints: number; total: number } {
+    const w = this.painter.width, h = this.painter.height;
+    const paint = this.painter.textureBytes, sketch = this.sketch?.textureBytes ?? 0;
+    const scratch = this.scratchMade * w * h * 4;
+    const layers = this.history.layerBytes, checkpoints = this.history.checkpointBytes;
+    return { paint, sketch, scratch, layers, checkpoints, total: paint + sketch + scratch + layers + checkpoints };
+  }
+
   get canUndo(): boolean { return this.strokes.size === 0 && this.history.canUndo; }
   get canRedo(): boolean { return this.strokes.size === 0 && this.history.canRedo; }
   get spraying(): boolean { return this.strokes.size > 0; }
@@ -68,7 +80,12 @@ export class PaintSession {
     this.brushes.set(painter, { soft: b.soft, grain: b.grain });
   }
 
-  private acquire(): THREE.WebGLRenderTarget { return this.pool.pop() ?? this.painter.createLayerTarget(this.painter.width, this.painter.height); }
+  private acquire(): THREE.WebGLRenderTarget {
+    const t = this.pool.pop();
+    if (t) return t;
+    this.scratchMade++;
+    return this.painter.createLayerTarget(this.painter.width, this.painter.height);
+  }
   private release = (rt: THREE.WebGLRenderTarget): void => { this.pool.push(rt); };
 
   /** `layer`: Zwischenebene des Strichs (Hand-Strich) oder null (Drips). */
@@ -132,6 +149,7 @@ export class PaintSession {
     }
     this.painter.flush();
     this.sketch?.flush();
+    this.painter.tick(dt); this.sketch?.tick(dt);                                    // Mipmaps im Leerlauf abschließen
   }
 
   /** Laufende Drips anhalten und festschreiben (vor Undo/Redo/Leeren). */
