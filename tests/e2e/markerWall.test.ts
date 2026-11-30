@@ -90,15 +90,16 @@ describe('Marker-Wand', () => {
   it('Poster abziehen: loslassen in der Luft schnappt zurück; Doppeltipp der Controller zerknüllt (Autosave bei Bemalung)', async () => {
     const { page, errors } = await setup(env, 'm4');
     await frames(page, 3);
-    const grip = async (z: number) => { await aimController(page, 'right', [0.1, 1.3, z], [0.1, 1.3, -5]); await frames(page, 3); };
+    await page.evaluate(() => (window as any).__kan.spike.poster.lock());                     // bemalt: Ecken ziehen ab
+    const grip = async (z: number) => { await aimController(page, 'right', [0.5, 1.0, z], [0.5, 1.0, -5]); await frames(page, 3); };      // untere rechte Ecke
     const tipp = async () => {                         // linker Controller: von weit weg schnell an die Spitze des rechten, wieder weg
-      await aimController(page, 'left', [0.6, 1.3, -3.9], [0.6, 1.3, -5]); await frames(page, 2);
-      await aimController(page, 'left', [0.14, 1.3, -3.9], [0.14, 1.3, -5]); await frames(page, 2);
+      await aimController(page, 'left', [1.0, 1.0, -3.9], [1.0, 1.0, -5]); await frames(page, 2);
+      await aimController(page, 'left', [0.54, 1.0, -3.9], [0.54, 1.0, -5]); await frames(page, 2);
     };
     // Tippen ohne gehaltenes Poster passiert nichts
     await tipp(); await tipp();
     expect(await spike<boolean>(page, '!s.torn && !s.leaving && !!s.poster')).toBe(true);
-    await aimController(page, 'left', [0.6, 1.3, -3.9], [0.6, 1.3, -5]); await frames(page, 2);      // linke Hand wieder weg (Annäherung zählt in jede Richtung)
+    await aimController(page, 'left', [1.0, 1.0, -3.9], [1.0, 1.0, -5]); await frames(page, 2);      // linke Hand wieder weg (Annäherung zählt in jede Richtung)
     // greifen, 5 cm abziehen und loslassen: zurück an die Wand
     await grip(-4.45);
     await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
@@ -131,7 +132,7 @@ describe('Marker-Wand', () => {
     await frames(page, 3);
     await page.evaluate(() => { const s = (window as any).__kan.spike; s.poster.paint.extend('right', { x: 100, y: 100, r: 20, flow: 1, color: 0x1e88e5, brush: { soft: 0.2, grain: 0 }, dripFactor: 0, dwellFrames: 0 }); s.poster.paint.end('right'); s.poster.lock(); });
     const id = await spike<string>(page, 's.poster.id');
-    await aimController(page, 'right', [0.1, 1.3, -4.45], [0.1, 1.3, -5]); await frames(page, 3);
+    await aimController(page, 'right', [0.5, 1.0, -4.45], [0.5, 1.0, -5]); await frames(page, 3);
     await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
     const m = await spike<V>(page, 's.wallView.toWorld(s.wallView.mappeLocal)');
     await aimController(page, 'right', [m[0], m[1], m[2] + 0.12], [m[0], m[1], -5]); await frames(page, 3);

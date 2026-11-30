@@ -43,7 +43,8 @@ export class M1Placement implements Spike {
   poster: PlacedPoster | null = null;
   provider: WallProvider = new StaticWallProvider(virtualRoom());
   mr: MrWallProvider | null = null;
-  drag: { corner: Corner; opposite: Vec3 } | null = null;
+  /** Ecke wird gezogen (Größe ändern). Jede Hand darf, aber nur eine gleichzeitig. */
+  drag: { corner: Corner; opposite: Vec3; side: 'left' | 'right' } | null = null;
 
   protected room!: THREE.Group;
   private previewGroup = new THREE.Group();
@@ -223,26 +224,40 @@ export class M1Placement implements Spike {
     this.onPosterRemoved(app);
   }
 
+  /** Hand mit etwas anderem beschäftigt (Dose, Poster in der Hand ...): greift keine Ecke. Spikes überschreiben das. */
+  protected handBusy(_side: 'left' | 'right'): boolean { return false; }
+
   protected placed(app: App, h: App['input']['right'], o: Vec3, d: Vec3, dt: number): void {
     const poster = this.poster!;
-    const pt = h.valid ? poster.planePoint(o, d) : null;
-    const near = pt && !poster.locked ? poster.cornerNear(pt) : null;
-    poster.highlight(this.drag?.corner ?? near);
+    const xr = app.renderer.xr.isPresenting;
+    const sides: ('right' | 'left')[] = xr ? ['right', 'left'] : ['right'];
+    const handOf = (s: 'right' | 'left') => (s === 'right' ? h : app.input.left);
+    const rayOf = (s: 'right' | 'left'): [Vec3, Vec3] => (s === 'right' ? [o, d] : [tup(app.input.left.origin), tup(app.input.left.dir)]);
+    const ptOf = (s: 'right' | 'left') => { const hd = handOf(s); if (!hd.valid) return null; const [oo, dd] = rayOf(s); return poster.planePoint(oo, dd); };
 
-    if (h.pressed('squeeze')) {
-      if (near) {
+    // Ecken: jede Hand darf ziehen, aber nur eine gleichzeitig (wer zuerst greift)
+    let nearAny: Corner | null = null;
+    if (!poster.locked) for (const s of sides) { const p = ptOf(s); const c = p ? poster.cornerNear(p) : null; if (c) { nearAny = c; break; } }
+    poster.highlight(this.drag?.corner ?? nearAny);
+
+    if (!this.drag && !poster.locked) {
+      for (const s of sides) {
+        const hd = handOf(s);
+        if (!hd.valid || !hd.pressed('squeeze') || this.handBusy(s)) continue;
+        const p = ptOf(s), c = p ? poster.cornerNear(p) : null;
+        if (!c) continue;
         this.endStroke();
-        this.drag = { corner: near, opposite: corner(poster.rect, OPPOSITE[near]) };
-        app.input.pulse(h, 0.3, 40);
-      } else if (this.gripRemovesPoster) {
-        this.removePoster(app);
-        return;
+        this.drag = { corner: c, opposite: corner(poster.rect, OPPOSITE[c]), side: s };
+        app.input.pulse(hd, 0.3, 40);
+        break;
       }
     }
+    if (h.pressed('squeeze') && !this.drag && this.gripRemovesPoster) { this.removePoster(app); return; }
     if (!this.gripRemovesPoster && h.pressed('b')) { this.requestRemove(app); return; }
 
     if (this.drag) {
-      if (h.held('squeeze')) {
+      const dh = handOf(this.drag.side), pt = ptOf(this.drag.side);
+      if (dh.held('squeeze')) {
         if (pt) {
           const r = rectFromPoints(this.drag.opposite, pt, poster.rect.normal, this.tool.opts);
           if (r && r.valid) poster.setRect(r.rect);
