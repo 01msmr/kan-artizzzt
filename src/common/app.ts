@@ -210,8 +210,8 @@ export class App {
     const ui = document.getElementById('ui')!;
     ui.innerHTML = `<div><a href="#">← Menü</a> · <b>${this.spike.title}</b></div>
       <div id="btns" style="margin:8px 0"></div>
-      <div style="opacity:.8">${this.spike.help.map((h) => `• ${h}`).join('<br>')}</div>
       <div id="menu-host"></div>
+      <div style="opacity:.8">${this.spike.help.map((h) => `• ${h}`).join('<br>')}</div>
       <div id="hudlog"></div>`;
     (this.log as any).dom = document.getElementById('hudlog');
     const btns = document.getElementById('btns')!;
