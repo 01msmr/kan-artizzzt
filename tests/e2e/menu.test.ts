@@ -104,8 +104,8 @@ describe('Menü', () => {
     await raiseLeft(page);
     await pressOn(page, 'scarcity');
     expect(await app<boolean>(page, 'window.__kan.spike.shelf.replenish')).toBe(false);
-    await pressOn(page, 'new');
-    expect(await app<boolean>(page, 'window.__kan.spike.poster == null')).toBe(true);
+    await pressOn(page, 'new');                                       // zerknüllen (Animation), dann ist das Poster weg
+    await page.waitForFunction(() => (window as any).__kan.spike.poster == null, null, { timeout: 20000 });
     expect(errors).toEqual([]);
   });
 });

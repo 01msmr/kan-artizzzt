@@ -1,0 +1,151 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Page } from 'playwright-core';
+import { aimController, frames, startEnv, stopEnv, trigger, type Env } from './helpers';
+import { alphaAt, ctl, setup, type V } from './shelfHelpers';
+
+let env: Env;
+beforeAll(async () => { env = await startEnv(); });
+afterAll(async () => { await stopEnv(env); });
+
+const R = 0.005;
+const spike = <T>(page: Page, expr: string) => page.evaluate(`(() => { const s = window.__kan.spike; return ${expr}; })()`) as Promise<T>;
+const wallPos = (page: Page) => spike<{ x: number; y: number; z: number }>(page, 'window.__kan.spike.wallView.toWorld([0,0,0]).reduce((o,v,i)=>({...o,[["x","y","z"][i]]:v}),{})');
+const fieldX = (id: string) => ({ save: -0.11, undo: 0, redo: 0.11 }[id]!);
+
+/** Marker an der Wand ziehen: Spitze 1 cm vor der Wand, Controller 10 cm dahinter. */
+async function strokeField(page: Page, id: string, rows: number, from = 0): Promise<void> {
+  const w = await wallPos(page);
+  const xc = w.x + fieldX(id), tipZ = w.z + 0.01;
+  for (let i = from; i < from + rows; i++) {
+    const y = w.y - 0.035 + R + i * 0.008;
+    const a = i % 2 ? xc + 0.036 : xc - 0.036, b = i % 2 ? xc - 0.036 : xc + 0.036;
+    await aimController(page, 'right', [a, y, tipZ + 0.1], [a, y, tipZ - 1]); await frames(page, 2);
+    await trigger(page, 'right', 1); await frames(page, 1);
+    await aimController(page, 'right', [b, y, tipZ + 0.1], [b, y, tipZ - 1]); await frames(page, 2);
+    await trigger(page, 'right', 0); await frames(page, 1);
+  }
+}
+const trackFired = (page: Page) => page.evaluate(() => {
+  const s = (window as any).__kan.spike; (window as any).__fired = [];
+  const orig = s.runField.bind(s);
+  s.runField = (a: unknown, id: string, at: unknown) => { (window as any).__fired.push(id); orig(a, id, at); };
+});
+const fired = (page: Page) => page.evaluate(() => (window as any).__fired as string[]);
+const maxAlpha = (page: Page) => page.evaluate(() => {
+  const k = (window as any).__kan; const p = k.spike.poster.painter; const buf = new Uint8Array(p.width * p.height * 4);
+  k.app.renderer.readRenderTargetPixels(p.rt, 0, 0, p.width, p.height, buf);
+  let a = 0; for (let i = 3; i < buf.length; i += 4) if (buf[i] > a) a = buf[i];
+  return a;
+});
+const coverage = (page: Page, id: string) => spike<number>(page, `s.markerWall.field('${id}').coverage`);
+
+describe('Marker-Wand', () => {
+  it('leere Hand = Marker; Füllung zählt, ausgelöst wird erst bei der Schwelle (Rückgängig 40 %, Speichern 80 %)', async () => {
+    const { page, errors } = await setup(env, 'm4');
+    await frames(page, 3);
+    // etwas malen, damit Rückgängig sichtbar wird
+    await page.evaluate(() => { const s = (window as any).__kan.spike; s.poster.paint.extend('right', { x: 200, y: 200, r: 30, flow: 1, color: 0xe53935, brush: { soft: 0.2, grain: 0 }, dripFactor: 0, dwellFrames: 0 }); s.poster.paint.end('right'); s.poster.lock(); });
+    await frames(page, 3);
+    expect(await maxAlpha(page)).toBeGreaterThan(0);
+    await trackFired(page);
+
+    await strokeField(page, 'undo', 2);
+    expect(await fired(page)).toEqual([]);                                 // zu wenig Füllung
+    expect(await coverage(page, 'undo')).toBeGreaterThan(0.15);
+    expect(await coverage(page, 'undo')).toBeLessThan(0.4);
+    await strokeField(page, 'undo', 3, 2);
+    expect(await fired(page)).toEqual(['undo']);                           // 40 % erreicht → genau einmal
+    await frames(page, 3);
+    expect(await maxAlpha(page)).toBe(0);                                   // Rückgängig hat den Strich entfernt
+
+    await strokeField(page, 'save', 6);
+    expect(await fired(page)).toEqual(['undo']);                           // 72 % reichen für „Speichern" noch nicht
+    expect(await coverage(page, 'save')).toBeGreaterThan(0.5);
+    expect(await coverage(page, 'save')).toBeLessThan(0.8);
+    await strokeField(page, 'save', 3, 6);
+    expect(await fired(page)).toEqual(['undo', 'save']);
+    // Nach der Bestätigung verblasst das Feld und ist wieder frei
+    await page.waitForFunction(() => !(window as any).__kan.spike.markerWall.field('save').done && (window as any).__kan.spike.markerWall.field('save').coverage === 0, null, { timeout: 20000 });
+    expect(errors).toEqual([]);
+  });
+
+  it('Marker zeichnet nur nahe an der Wand und nie auf das Poster', async () => {
+    const { page } = await setup(env, 'm4');
+    await frames(page, 3);
+    const w = await wallPos(page);
+    // 8 cm vor der Wand: kein Strich
+    await aimController(page, 'right', [w.x - 0.03, w.y, w.z + 0.18], [w.x - 0.03, w.y, w.z - 1]); await frames(page, 2);
+    await trigger(page, 'right', 1); await frames(page, 1);
+    await aimController(page, 'right', [w.x + 0.03, w.y, w.z + 0.18], [w.x + 0.03, w.y, w.z - 1]); await frames(page, 3);
+    await trigger(page, 'right', 0); await frames(page, 2);
+    expect(await coverage(page, 'undo')).toBe(0);
+    // direkt auf dem Poster (Mitte): kein Farbauftrag
+    await aimController(page, 'right', [-0.1, 1.4, -4.39], [-0.1, 1.4, -5]); await frames(page, 2);
+    await trigger(page, 'right', 1); await frames(page, 1);
+    await aimController(page, 'right', [0.1, 1.4, -4.39], [0.1, 1.4, -5]); await frames(page, 3);
+    await trigger(page, 'right', 0); await frames(page, 2);
+    expect((await alphaAt(page, 0.5, 0.5)).a).toBe(0);
+  });
+
+  it('Poster abziehen: kaum abgezogen schnappt es zurück, weit abgezogen wird es zerknüllt (Autosave bei Bemalung)', async () => {
+    const { page, errors } = await setup(env, 'm4');
+    await frames(page, 3);
+    const grip = async (z: number) => { await aimController(page, 'right', [0.1, 1.3, z], [0.1, 1.3, -5]); await frames(page, 3); };
+    // greifen
+    await grip(-4.45);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
+    expect(await spike<boolean>(page, '!!s.torn')).toBe(true);
+    // 5 cm abziehen und loslassen: zurück an die Wand
+    await grip(-4.4);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+    expect(await spike<boolean>(page, '!s.torn && !s.leaving && !!s.poster')).toBe(true);
+    // nochmal greifen, weit abziehen: Poster folgt der Hand
+    await grip(-4.45);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
+    await grip(-3.9);
+    const dz = await spike<number>(page, 's.poster.group.matrix.elements[14]');
+    expect(dz).toBeGreaterThan(-4.2);                                       // Papier ist mit der Hand nach vorn gekommen
+    // beim Abziehen sprüht nichts: Trigger drücken verändert die Bemalung nicht
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 2);
+    expect(await spike<string | null>(page, 's.leaving ? s.leaving.kind : null')).toBe('crumple');
+    await page.waitForFunction(() => (window as any).__kan.spike.poster == null, null, { timeout: 20000 });
+    expect(await spike<boolean>(page, '!s.wallView && !s.torn && !s.leaving')).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it('Poster in die Mappe schieben speichert es', async () => {
+    const { page, errors } = await setup(env, 'm4');
+    await frames(page, 3);
+    await page.evaluate(() => { const s = (window as any).__kan.spike; s.poster.paint.extend('right', { x: 100, y: 100, r: 20, flow: 1, color: 0x1e88e5, brush: { soft: 0.2, grain: 0 }, dripFactor: 0, dwellFrames: 0 }); s.poster.paint.end('right'); s.poster.lock(); });
+    const id = await spike<string>(page, 's.poster.id');
+    await aimController(page, 'right', [0.1, 1.3, -4.45], [0.1, 1.3, -5]); await frames(page, 3);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
+    const m = await spike<V>(page, 's.wallView.toWorld(s.wallView.mappeLocal)');
+    await aimController(page, 'right', [m[0], m[1], m[2] + 0.12], [m[0], m[1], -5]); await frames(page, 3);
+    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 2);
+    expect(await spike<string | null>(page, 's.leaving ? s.leaving.kind : null')).toBe('mappe');
+    await page.waitForFunction(() => (window as any).__kan.spike.poster == null, null, { timeout: 20000 });
+    const saved = await page.evaluate(async (pid) => {
+      for (let i = 0; i < 100; i++) {
+        const dbs = await indexedDB.databases();
+        if (dbs.some((d) => d.name === 'kan-artizzzt')) {
+          const db: IDBDatabase = await new Promise((res, rej) => { const r = indexedDB.open('kan-artizzzt'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+          const ok = db.objectStoreNames.contains('posters') && await new Promise<boolean>((res) => { const q = db.transaction('posters').objectStore('posters').get(pid); q.onsuccess = () => res(!!q.result); q.onerror = () => res(false); });
+          db.close();
+          if (ok) return true;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return false;
+    }, id);
+    expect(saved).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  it('Eimer steht groß am Boden', async () => {
+    const { page } = await setup(env, 'm4');
+    const b = await spike<V>(page, 's.view.toWorld(s.shelf.binPos)');
+    expect(b[1]).toBeLessThan(0.4);
+    expect(await spike<number>(page, 's.shelf.binRadius')).toBeGreaterThanOrEqual(0.3);
+  });
+});

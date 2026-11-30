@@ -33,7 +33,7 @@ export class M1Placement implements Spike {
   help = [
     'Trigger: Punkt A (links oben), dann Punkt B (rechts unten) · Grip: abbrechen bzw. Poster entfernen',
     'B: Seitenverhältnis (frei / A quer / A hoch / 16:9 / 1:1) · Grip an einer Ecke: Größe ziehen (nur solange nicht bemalt)',
-    'Nach dem Aufhängen: Trigger sprüht · A: Rückgängig · Stick-Klick: Wiederholen · linker Stick-Klick: Poster leeren (rückgängig zu machen)',
+    'Nach dem Aufhängen: Trigger sprüht · A: Rückgängig · Stick-Klick: Wiederholen',
     'Stick nach oben: Poster in die Galerie speichern (geschieht auch beim Entfernen). Galerie, Download, Fortsetzen: Seite #gallery',
     'Fenster/Bilder werden nicht beklebt. Desktop: Maus + Tasten A/B/G',
   ];
@@ -124,7 +124,7 @@ export class M1Placement implements Spike {
 
     this.updateReticle(wallHit);
     if (!this.poster) this.placing(app, h, wallHit); else this.placed(app, h, o, d, dt);
-    if (this.poster) { this.poster.update(dt); this.beforeFlush(app, dt); this.poster.paint.update(dt); }
+    if (this.poster) { this.poster.update(dt); this.beforeFlush(app, dt); this.poster?.paint.update(dt); }
     this.report(app, wallHit);
   }
 
@@ -199,10 +199,9 @@ export class M1Placement implements Spike {
     if (poster) {
       items.push(
         { id: 'save', kind: 'button', label: 'Speichern', onPress: () => { void this.save(app, 'Menü'); } },
-        { id: 'new', kind: 'button', label: 'Neues Poster', onPress: () => this.removePoster(app) },
+        { id: 'new', kind: 'button', label: 'Neues Poster', onPress: () => this.requestRemove(app) },
         { id: 'undo', kind: 'button', label: 'Rückgängig', onPress: () => { poster.paint.undo(); } },
         { id: 'redo', kind: 'button', label: 'Wiederholen', onPress: () => { poster.paint.redo(); } },
-        { id: 'clear', kind: 'button', label: 'Poster leeren', onPress: () => { poster.paint.clear(); } },
       );
     }
     items.push({
@@ -211,6 +210,9 @@ export class M1Placement implements Spike {
     });
     return items;
   }
+
+  /** Poster wegnehmen auf Wunsch des Nutzers (Taste, Menü). Spikes mit Animation überschreiben das. */
+  protected requestRemove(app: App): void { this.removePoster(app); }
 
   protected removePoster(app: App): void {
     this.endStroke();
@@ -237,7 +239,7 @@ export class M1Placement implements Spike {
         return;
       }
     }
-    if (!this.gripRemovesPoster && h.pressed('b')) { this.removePoster(app); return; }
+    if (!this.gripRemovesPoster && h.pressed('b')) { this.requestRemove(app); return; }
 
     if (this.drag) {
       if (h.held('squeeze')) {
@@ -252,10 +254,9 @@ export class M1Placement implements Spike {
     if (!this.armed && h.trigger < 0.2) this.armed = true;
     // Speichern: Stick nach oben (Desktop: K)
     if (h.stickY < -0.7) { if (!this.saveLatch) { this.saveLatch = true; app.input.pulse(h, 0.3, 40); void this.save(app, 'manuell'); } } else this.saveLatch = false;
-    // Undo/Redo/Leeren (nicht während des Sprühens)
+    // Undo/Redo (nicht während des Sprühens)
     if (h.pressed('a') && poster.paint.undo()) app.sfx.once('tick', tup(h.origin));
     if (h.pressed('stick') && poster.paint.redo()) app.sfx.once('tick', tup(h.origin));
-    if (app.input.left.pressed('stick')) { poster.paint.clear(); app.sfx.once('tick', tup(h.origin)); }
     if (!this.paintWithRightHand) return;
 
     const hit = h.valid && this.armed && h.trigger > 0.05 ? poster.intersect(o, d) : null;

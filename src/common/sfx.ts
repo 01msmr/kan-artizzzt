@@ -5,7 +5,7 @@ import type { Vec3 } from '../core/vec';
  * kann also mit einem `OfflineAudioContext` gerendert und gemessen werden (Pegel, Spektrum, Zeitverlauf). `WebAudioSfx` spielt räumlich
  * (HRTF) an der Position der Quelle. Die Spikes sprechen nur die Schnittstelle `Sfx` an und melden Ereignisse.
  */
-export type OneShot = 'pin' | 'slap' | 'reject' | 'chime' | 'tick' | 'capClick' | 'grab' | 'shelfReturn' | 'bin' | 'thud';
+export type OneShot = 'pin' | 'slap' | 'reject' | 'chime' | 'tick' | 'capClick' | 'grab' | 'shelfReturn' | 'bin' | 'thud' | 'crumple';
 
 export interface OneShotOpts { delay?: number; gain?: number; rate?: number }
 
@@ -134,6 +134,9 @@ export function scheduleOneShot(ctx: BaseAudioContext, dest: AudioNode, name: On
     case 'bin':   // Blecheimer: klirrende Teiltöne
       for (const [f, a, d] of [[640, 0.35, 0.22], [1480, 0.25, 0.18], [2210, 0.18, 0.12]] as [number, number, number][]) tone(ctx, dest, t0, 'sine', f * r, f * r * 0.99, 0.001, a * g, d);
       burst(ctx, dest, t0, 'highpass', 2500, 0.7, 0.0005, 0.25 * g, 0.05);
+      break;
+    case 'crumple': // Papier zerknüllen: dichte, knisternde Rauschimpulse mit abfallender Dichte
+      for (let i = 0; i < 14; i++) burst(ctx, dest, t0 + i * 0.03 + (i % 3) * 0.008, 'highpass', 2200 + (i * 613) % 2600, 0.8, 0.0006, (0.4 - i * 0.02) * g, 0.012 + (i % 4) * 0.004);
       break;
     case 'thud':  // Aufprall am Boden
       tone(ctx, dest, t0, 'sine', 100 * r, 55 * r, 0.001, 0.8 * g, 0.14);

@@ -97,8 +97,8 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
   **Fan:** malt einen länglichen Fleck (3:1), dessen Richtung dem **Controller-Roll** folgt (Controller um die Strahlachse drehen).
 - **Dose neigen (Kegel-Pinsel):** Hältst du die Dose schräg zur Wand, wird der Fleck zur schrägen Schnittebene des Sprühkegels: Der Rand auf der Seite, die der Düse näher ist, wird **scharf**, die abgewandte Seite weich, breit und dünner. Senkrecht ist der Fleck rund. Gilt für Skinny, Standard, Fat, Soft; der Fan-Kopf (Controller-Roll) folgt als Sonderfall. Am Desktop immer senkrecht.
 - **Rechts B:** Poster samt Regal entfernen.
-- **Undo/Redo/Leeren (M7a):** **A** = rückgängig (Strich samt seinen Drips), **Stick-Klick rechts** = wiederholen, **Stick-Klick links** = Poster leeren
-  (auch das ist rückgängig zu machen). Während des Sprühens ist Undo gesperrt. Desktop: A, R (wiederholen), C (leeren).
+- **Undo/Redo (M7a):** **A** = rückgängig (Strich samt seinen Drips), **Stick-Klick rechts** = wiederholen. „Poster leeren" gibt es nicht mehr (D24): Poster abziehen und zerknüllen.
+  Während des Sprühens ist Undo gesperrt. Desktop: A, R (wiederholen).
 - **Drips (M7a):** Zu viel Farbe an einer Stelle (zu nah, zu langsam, zu lange; dicke Köpfe eher als dünne) läuft als Tropfen nach unten.
   Fat/Fan laufen leicht, Standard/Soft seltener, Skinny kaum. Werte: `dripFactor` je Kopf in `src/data/caps.json`, Schwelle/Trocknung in `src/common/drips.ts`.
 - **Speichern, Galerie, Export (M7b):** **Stick nach oben** (rechts) speichert das Poster in die Galerie (Desktop: K). Das Entfernen eines **bemalten** Posters speichert automatisch.
@@ -119,11 +119,19 @@ Ton (`tests/e2e/sfx.test.ts`): Klangerzeugung offline gerendert und gemessen (Pe
 Kegel-Pinsel (`tests/e2e/cone.test.ts`, `src/common/cone.test.ts`, `tests/e2e/m1.test.ts`), **auch flache Winkel 30°, 20°, 10° zur Wand** für Skinny, Standard und Fat (Pixel) sowie mit dem Controller (simulierte Quest): Fleckkanten gegen die Formeln h·tan(α∓β), nahe Kante schärfer und dichter, offener Kegelschnitt, gleichmäßige Striche ohne Nähte trotz großem asymmetrischem Fleck, Undo pixelgleich, Controller-Neigung in der simulierten Quest.
 Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): pixelgleiche Wiederherstellung (Körnung, Fan, mehrere Hände), Tiefenbegrenzung mit Checkpoint, Leeren rückgängig, Drips laufen nur nach unten und werden mit ihrem Strich entfernt.
 
+## Marker-Wand, Mappe und Poster abziehen (M4, XR)
+- **Leere Hand = dicker Marker** (10 mm Strichbreite, Spitze 10 cm vor dem Controller). Er zeichnet nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist und nur innerhalb der Felder (nie auf das Poster). Desktop: Maus auf der Wandebene.
+- **Marker-Wand links vom Poster** (Höhe 1,55 m): drei Felder à 8 cm. Die Füllung ist der Fortschritt (kein Ring), ausgelöst wird erst bei der Schwelle: **Rückgängig/Wiederholen bei 40 %, Speichern bei 80 %**. Danach wird das Feld grün, verblasst und ist wieder frei.
+  Zum Füllen von 80 % reichen etwa 50 cm Strich.
+- **Poster abziehen:** Grip auf dem Papier (nicht an einer Ecke) und wegziehen. Weniger als 12 cm abgezogen: schnappt zurück. Loslassen **über der Mappe** (darunter an der Marker-Wand): Poster wird gespeichert und in die Mappe geschoben. Sonst wird es **zerknüllt** (0,5 s, Autosave bei Bemalung). B zerknüllt ebenfalls.
+- **Eimer** steht groß (Radius 35 cm) am Boden unter dem Regal. „Poster leeren" gibt es nicht mehr.
+- **Auf dem Quest prüfen:** Trifft man die 8-cm-Felder gut, ist 10 mm Strichbreite angenehm, fühlt sich die 3-cm-Zeichenschwelle richtig an? Ist die Mappe gut erreichbar, lässt sich das Poster greifen, ohne versehentlich Ecken zu ziehen? Erreicht man den Eimer am Boden bequem?
+
 ## Handgelenk-Menü (M1/M4, XR)
 - Linke Hand mit dem Controller vors Gesicht heben und hinsehen: Das Menü erscheint (Blickwinkel 28° zum Einblenden, 42° zum Halten, max. 0,7 m). Wegsehen blendet es aus.
 - Bedienen mit dem **rechten Strahl + Trigger**. Solange der Strahl auf dem Menü liegt, gehört der Trigger dem Menü (kein Sprühen, kein Punkt setzen). Wird der Strahl mit gedrücktem Trigger vom Menü weggeführt, bleibt der Trigger bis zum Loslassen gesperrt.
 - **Linkes X** wechselt zwischen Menü und Log.
-- Einträge: Speichern, Neues Poster, Rückgängig, Wiederholen, Poster leeren (nur mit Poster), Seitenverhältnis; M4: Verbrauch, Knappheit; überall: Ton an/aus, Lautstärke ±10 %.
+- Einträge: Speichern, Neues Poster, Rückgängig, Wiederholen, Seitenverhältnis; M4: Verbrauch, Knappheit; überall: Ton an/aus, Lautstärke ±10 %.
 - Desktop/iPad: dieselben Einträge als Buttons unter der Hilfe.
 - **Auf dem Quest prüfen:** Ist die Lage am Handgelenk gut lesbar? Blendet es zu früh/zu spät ein? Trifft der Strahl die kleinen ±-Felder zuverlässig? Stören sich Menü und Log-Tab? (Die alten Tastenkürzel bleiben bis zu diesem Test.)
 
