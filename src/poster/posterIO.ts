@@ -6,18 +6,20 @@ import { PosterStore, type PosterMeta, type PosterRecord } from './store';
 /** Poster in die Galerie speichern (neu oder aktualisieren). Liest die Pixel sofort, das Poster darf danach entfernt werden. */
 export async function savePoster(renderer: THREE.WebGLRenderer, poster: PlacedPoster, wall: 'virtual' | 'mr'): Promise<PosterMeta> {
   const png = canvasToPng(renderer, poster.painter, false);       // liest die Pixel synchron, bevor das erste await läuft
+  const sketch = poster.hasSketch ? canvasToPng(renderer, poster.sketchPainter, false) : null;
   const thumb = canvasToThumb(renderer, poster.painter);
   const rect = JSON.parse(JSON.stringify(poster.rect));
   const { pxW, pxH } = { pxW: poster.painter.width, pxH: poster.painter.height };
-  const [pngBlob, thumbBlob] = await Promise.all([png, thumb]);
+  const [pngBlob, thumbBlob, sketchBlob] = await Promise.all([png, thumb, sketch]);
   const rec: PosterRecord = {
     id: poster.id, name: poster.name, createdAt: poster.createdAt, updatedAt: Date.now(),
     widthM: rect.width, heightM: rect.height, pxW, pxH, wall, rect, png: pngBlob, thumb: thumbBlob,
+    ...(sketchBlob ? { sketchPng: sketchBlob } : {}),
   };
   const store = await PosterStore.open();
   try { await store.put(rec); } finally { store.close(); }
-  const { png: _p, thumb: _t, ...meta } = rec;
-  void _p; void _t;
+  const { png: _p, thumb: _t, sketchPng: _s, ...meta } = rec;
+  void _p; void _t; void _s;
   return meta;
 }
 
@@ -31,6 +33,7 @@ export async function restorePoster(renderer: THREE.WebGLRenderer, rec: PosterRe
   const poster = new PlacedPoster(renderer, rec.rect);
   poster.id = rec.id; poster.name = rec.name; poster.createdAt = rec.createdAt;
   await loadPngInto(poster.painter, rec.png);
+  if (rec.sketchPng) { await loadPngInto(poster.sketchPainter, rec.sketchPng); poster.hasSketch = true; }
   poster.lock();
   return poster;
 }

@@ -184,6 +184,7 @@ describe('Ton-Ereignisse in den Spikes (aufgezeichnet)', () => {
     // Fenster ablehnen: neues Poster nötig (hier: Poster entfernen mit B, dann auf das Fenster zielen)
     await press(page, 'trigger', 'right');                                   // (Trigger ohne Wirkung auf dem Poster, nur Sicherheit)
     await ctl(page, 'right', 'updateButtonValue', 'b-button', 1); await frames(page, 3); await ctl(page, 'right', 'updateButtonValue', 'b-button', 0); await frames(page, 3);
+    await page.waitForFunction(() => !(window as any).__kan.spike.poster, null, { timeout: 20000 });      // zerknüllen dauert 0,5 s (Animation), nicht an Frames koppeln
     await clear(page);
     await aimController(page, 'right', [0, 1.4, 0], [-3, 1.6, -2.6]); await frames(page, 3);
     await press(page, 'trigger');

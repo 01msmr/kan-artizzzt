@@ -299,6 +299,7 @@ export class M4Shelf extends M1Placement {
       color: SKETCH_COLOR, brush: SKETCH_BRUSH, dripFactor: 0, surface: 'sketch', dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,
     });
     poster.lock();
+    poster.hasSketch = true;
     app.input.pulse(this.hand(app, side), 0.1, 20);
   }
 

@@ -31,6 +31,8 @@ export class PlacedPoster {
   paint!: PaintSession;
   pxPerM = 0;
   locked = false;
+  /** Wurde auf die Vorzeichnung gezeichnet? (nur dann wird sie mitgespeichert) */
+  hasSketch = false;
   /** Für die Galerie: stabile Id, Name, Anlegezeitpunkt. */
   id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `p${Date.now()}${Math.floor(Math.random() * 1e6)}`;
   createdAt = Date.now();
