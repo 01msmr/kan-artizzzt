@@ -190,6 +190,7 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
 
 ## Automatische Tests (ohne Quest)
 - `npm test`: Unit-Tests der Kernlogik (`src/core`, Filter, Spraymodell).
+- **CI:** Bei Pull Requests laufen nur Typprüfung, Unit-Tests und Build (`check`). Die e2e-Tests laufen dort nicht mehr automatisch, sondern nur von Hand (GitHub → Actions → CI → Run workflow). Die Funktion wird in der echten VR-Umgebung getestet.
 - `npm run test:e2e`: simulierte Quest 3 (IWER + synthetischer Raum) in Headless-Chromium. Prüft die XR-Codepfade der Spikes
   (Offscreen-Malen in der Session, Plane Detection/hit-test, Filter im Frame-Loop, Anchor-Persistenz/-Restore).
   Das ist ein Emulator: Er belegt, dass **unser Code** korrekt mit der WebXR-API umgeht, nicht, was der echte Quest Browser liefert.
