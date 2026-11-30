@@ -56,8 +56,8 @@ const STENCIL_STICK = 0.7;
 const WALL_ORIGIN_Y = 1.55;      // Höhe der Marker-Felder
 const MARKER_REACH = 0.10;       // Länge des Markers vor dem Controller (Spitze)
 const MARKER_DRAW_DIST = 0.03;   // gezeichnet wird nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist
-const TEAR_REACH = 0.12;         // Poster greifen: Hand höchstens so weit vor dem Papier
 const DESKTOP_TEAR_OFF = 0.3;    // Desktop: abgezogenes Poster schwebt so weit vor der Wand
+const TEAR_CORNER_R = 0.12;      // Poster abziehen: Controller-Spitze höchstens so weit von einer Ecke
 const TAP_DIST = 0.05;           // Controller-Spitzen näher als 5 cm = Berührung
 const TAP_SPEED = 0.3;           // ... mit mindestens 0,3 m/s Annäherung (sonst nur Vorbeiführen)
 const TAP_WINDOW_S = 1.2;        // zwei Tipps in dieser Zeit = Zerknüllen
@@ -175,6 +175,9 @@ export class M4Shelf extends M1Placement {
     if (kind === 'mappe') { app.sfx.once('chime', this.leaving.center); void this.save(app, 'Mappe'); }
   }
 
+  /** Hand mit Dose, Kopf oder Poster beschäftigt: greift keine Ecke zum Größe-Ziehen. Nur eine Hand gleichzeitig am Poster. */
+  protected handBusy(side: Side): boolean { return !!this.held[side] || !!this.heldCap[side] || !!this.torn; }
+
   /** Poster abziehen, tragen, loslassen (Mappe = speichern, sonst zerknüllen), und die Austritts-Animation. */
   private updatePosterMotion(app: App, dt: number): void {
     const poster = this.poster;
@@ -235,7 +238,8 @@ export class M4Shelf extends M1Placement {
       return;
     }
 
-    // Abziehen: Grip auf dem Papier (nicht an einer Ecke, nicht an Regal/Dosen)
+    // Abziehen: in XR nur an einer Ecke eines bemalten Posters (Klebestreifen!), jede Hand, aber nur eine gleichzeitig.
+    // Unbemaltes Poster: die Ecke zieht die Größe (M1). Desktop/iPad: Grip auf dem Papier.
     if (this.drag) return;
     for (const side of (app.renderer.xr.isPresenting ? ['left', 'right'] : ['right']) as Side[]) {
       const h = this.hand(app, side);
@@ -243,11 +247,17 @@ export class M4Shelf extends M1Placement {
       const p = this.posterHandPoint(app, side);
       if (!p) continue;
       const xr = app.renderer.xr.isPresenting;
-      const uv = toUV(poster.rect, p);
-      const off = (p[0] - poster.rect.center[0]) * n[0] + (p[1] - poster.rect.center[1]) * n[1] + (p[2] - poster.rect.center[2]) * n[2];
-      if (uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1 || (xr && (off > TEAR_REACH || off < -0.05))) continue;
-      if (poster.cornerNear(p, 0.1)) continue;
-      if (this.pinnedAt(p, xr)) continue;                          // Grip auf einer angehefteten Schablone nimmt sie ab, nicht das Poster
+      if (xr) {
+        if (!poster.locked) continue;
+        const q = this.stencilPoint(app, side);
+        if (!q || !poster.cornerNear(q, TEAR_CORNER_R)) continue;
+        if (this.pinnedAt(q, xr)) continue;                        // Grip auf einer angehefteten Schablone nimmt sie ab, nicht das Poster
+      } else {
+        const uv = toUV(poster.rect, p);
+        if (uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1) continue;
+        if (poster.cornerNear(p, 0.1)) continue;                   // Ecke = Größe ziehen
+        if (this.pinnedAt(p, xr)) continue;
+      }
       this.endPaintHands();
       const la = this.hand(app, 'left'), ra = this.hand(app, 'right');
       const d0 = la.valid && ra.valid ? Math.hypot(la.origin.x - ra.origin.x, la.origin.y - ra.origin.y, la.origin.z - ra.origin.z) : 1;
