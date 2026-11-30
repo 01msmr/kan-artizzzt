@@ -42,7 +42,7 @@ Test-Hook: `window.__kan` (App, Spike, Painter-Module) für die e2e-Tests.
    Drips werden beim Abschluss aus ihren Segmenten in eine kompakte Ebene gezeichnet. Undo legt die übrigen Ebenen **in zeitlicher Reihenfolge** über den Checkpoint, Redo legt die Ebene wieder auf, nichts wird neu berechnet.
    Grenzen: 24 Gruppen, 96 MB; Älteres wird eingebrannt. Zwei Flächen (Farbe, Skizze) teilen sich eine Zeitleiste.
 6. **Skizze (D28).** Eigene Fläche unter der Farbe (`PlacedPoster.sketchPainter`), Marker-Striche; nicht im Export, in der Galerie getrennt gespeichert.
-7. **Drips (D12/D17).** `drips.ts`: Nässeraster, Schwelle, Läufer wandern nach unten und gehören zur Gruppe ihres Strichs.
+7. **Drips (D17).** `drips.ts`: Nässeraster, Schwelle, Läufer wandern nach unten und gehören zur Gruppe ihres Strichs.
 
 ## Poster, Wandregal, Werkzeuge (spikes/m1, m4)
 
