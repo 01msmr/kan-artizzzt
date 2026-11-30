@@ -21,7 +21,7 @@ export interface SprayParams {
 export function computeSpray(distM: number, cap: Cap, trigger: number, dt: number): SprayParams {
   const d = Math.min(Math.max(distM, 0.02), 1.0);
   const radiusM = Math.tan((cap.coneDeg * Math.PI) / 360) * d;
-  const falloff = 1 / (1 + Math.pow(d / 0.25, 2)); // ~1/d² jenseits von ~25 cm
-  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 2);
+  const falloff = 1 / (1 + Math.pow(d / 0.4, 2)); // ~1/d² jenseits von ~40 cm (vorher 25 cm: auf Armlänge viel zu dünn)
+  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 3.5);
   return { radiusM, flow };
 }

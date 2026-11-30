@@ -63,7 +63,7 @@ describe('CanState Druck und Schütteln', () => {
   it('ungeschüttelt: schwächerer Fluss und Spucken; Schütteln behebt das', () => {
     const c = new CanState('red', 'standard', CAN_CAPACITY_ML, 0);
     const before = c.spray(1, 0.01);
-    expect(before.flow).toBeCloseTo(0.6);
+    expect(before.flow).toBeCloseTo(0.8);
     expect(before.stutter).toBe(true);
     for (let i = 0; i < 100; i++) c.shake(25, 1 / 72);
     expect(c.shaken).toBeGreaterThan(0.9);

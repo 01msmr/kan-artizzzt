@@ -83,7 +83,7 @@ export class CanState {
     this.volumeMl -= consumed;
     const f = this.fraction;
     const pressure = f >= LOW_PRESSURE_FRACTION ? 1 : 0.2 + 0.8 * (f / LOW_PRESSURE_FRACTION);
-    const mix = 0.6 + 0.4 * this.shaken;
+    const mix = 0.8 + 0.2 * this.shaken;
     return {
       flow: Math.min(1, trigger * pressure * mix),
       consumedMl: consumed,

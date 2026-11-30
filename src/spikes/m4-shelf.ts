@@ -45,6 +45,13 @@ const ATTACH_DWELL = 0.1;      // ... und kurz dort halten (s)
 const NOZZLE_OFFSET = CAN_TOP;   // Oberkante des Sprühkopfs über dem Dosenmittelpunkt
 /** Lage der Düsenöffnung im Koordinatensystem des Controller-Strahls (x rechts, y oben, −z nach vorn): hinter und unter der Strahlspitze, dort, wo der Trigger-Finger auf dem Sprühkopf liegt. Auf der Quest abzustimmen. */
 const CAN_NOZZLE_OFFSET: [number, number, number] = [0, -0.035, 0.05];
+/**
+ * Neigung der Dose zum Controller (Grad). Der Trigger wird nach hinten (Strahlsystem +z, etwas −y) gezogen. Damit das wie „senkrecht von oben auf den
+ * Sprühknopf drücken“ wirkt, liegt die Dosenachse entgegen dieser Zugrichtung: Die Dose kippt mit dem Kopf nach vorn, die Düse blickt (90 − Wert)° unter
+ * die Strahlachse. 90 = alte Ausrichtung (Dose steht auf Controller-Oben, Zug quer zur Achse), 0 = Achse genau entgegen dem Zug. Auf der Quest abzustimmen.
+ */
+const CAN_PRESS_TILT_DEG = 60;
+const AXIS_X = new THREE.Vector3(1, 0, 0);
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
@@ -122,6 +129,8 @@ export class M4Shelf extends M1Placement {
   /** Schablonen (D29): Auswahl der freien Hand (Index in STENCILS, STENCILS.length = keine), angeheftete auf dem Poster. */
   /** Düsenöffnung im Strahl-Koordinatensystem (siehe CAN_NOZZLE_OFFSET). Tests setzen sie auf 0. */
   canNozzleOffset: [number, number, number] = [...CAN_NOZZLE_OFFSET];
+  canPressTiltDeg = CAN_PRESS_TILT_DEG;
+  private readonly tmpTilt = new THREE.Quaternion();
   stencilIdx = STENCILS.length;
   pinned: Pinned[] = [];
   /** Trigger wurde in der Luft gedrückt: Marker statt Schablone, bis der Trigger losgelassen wird. */
@@ -770,6 +779,7 @@ export class M4Shelf extends M1Placement {
     if ((held || hc) && this.stencilMesh[side]) this.stencilMesh[side]!.visible = false;
     if (hc) { this.hover[side] = null; this.capHover[side] = null; this.handleCap(app, side, dt, hc); return; }
 
+    let justGrabbed = false;
     if (!held) {
       const cand = pt ? this.nearestSlot(pt, xr ? GRAB_RADIUS_XR : GRAB_RADIUS_DESKTOP) : null;
       const capCand = xr && pt && !cand ? this.nearestCapSlot(pt, GRAB_RADIUS_CAP) : null;
@@ -793,6 +803,7 @@ export class M4Shelf extends M1Placement {
           this.sceneRef.add(mesh);
           held = { can, mesh, shake: new ShakeDetector(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), accel: 0, noz: new THREE.Vector3(), ndir: new THREE.Vector3(0, 0, -1) };
           this.held[side] = held;
+          justGrabbed = true;
           this.stowOther(app, side);
           this.hover[side] = null;
           app.input.pulse(h, 0.5, 40);
@@ -807,9 +818,11 @@ export class M4Shelf extends M1Placement {
     if (xr && h.valid) {
       // Dose wie in echt in der Hand: Achse = Controller-Oben, Düse nach vorn, der Sprühkopf sitzt am Trigger (Offset im Strahlsystem).
       // Der Strahl beginnt an der Düsenöffnung und geht entlang der Düse (nach vorn, wie der Controller zeigt).
-      const q = h.rayQuat;
+      const rq = h.rayQuat;
+      // Dose um die Controller-x-Achse kippen: Achse entgegen der Trigger-Zugrichtung, die Düse (−z der Dose) folgt mit.
+      const q = this.tmpTilt.setFromAxisAngle(AXIS_X, -THREE.MathUtils.degToRad(90 - this.canPressTiltDeg)).premultiply(rq);
       held.ndir.set(0, 0, -1).applyQuaternion(q);
-      held.noz.set(this.canNozzleOffset[0], this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(q).add(h.origin);
+      held.noz.set(this.canNozzleOffset[0], this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(rq).add(h.origin);
       held.mesh.quaternion.copy(q);
       held.pos.copy(held.noz).sub(CAN_NOZZLE_LOCAL.clone().applyQuaternion(q));
       const sdt = this.fixedShakeDt ?? dt;
@@ -829,8 +842,8 @@ export class M4Shelf extends M1Placement {
     held.can.rest(dt);
     held.mesh.setFill(held.can.fraction);
 
-    // --- Loslassen ---
-    if (!h.held('squeeze')) { this.release(app, side, pt); return; }
+    // --- Loslassen: Die Dose bleibt in der Hand, auch ohne gedrückten Grip. Erneutes Drücken des Grips legt sie ab (Regal, Eimer, sonst fällt sie). ---
+    if (!justGrabbed && h.pressed('squeeze')) { this.release(app, side, pt); return; }
 
     // --- Schnellwechsel des Kopfes (Thumbstick) ---
     if (Math.abs(h.stickX) > 0.7) {
