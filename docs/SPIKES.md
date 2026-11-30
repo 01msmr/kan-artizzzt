@@ -126,6 +126,12 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
   Zielwerte: CPU < 3 ms pro Hand, GPU < 1 ms. Rückgängig/Wiederholen erzeugt keine Tröpfchen mehr (Ebenen, D27). Zu prüfen: Speicher (Ebenen) und ob Rückgängig nach langem Sprühen sofort reagiert.
 - Aussehen prüfen: Körnung auf kurze Distanz, ob Sprühnebel realistisch wirkt, Spritzer zu viele/zu wenige (`DEFAULT_DROPLETS` in `src/common/droplets.ts`: Median, Streuung, Spritzer-Anteil).
 
+## Performance-Messung auf dem Quest (D35)
+- **M4-Log** (linker Handgelenk-Tab „Log", im Raum sprühen): Zeile **Frame** (Gesamt-ms/fps, Update-JS, Render-JS), **Tröpfchen** (je Frame, CPU-Erzeugung, GPU-ms), **Speicher** (Poster/Skizze/Zwischen/Ebenen/Checkpoint in MB, Mipmap-Berechnungen).
+- **S2** (`#s2`): Linker Trigger = Stresstest, **linker Stick-Klick** wechselt Segmente ↔ **Tröpfchen** (Kegel wie beim Sprühen; Stick hoch/runter = 1–8 Hände, B = Abstand 10/20/30 cm). Beim Ausschalten steht das Ergebnis im Log (Ø/p95/max ms, Tröpfchen/Frame, CPU-Zeit).
+- **Bitte notieren:** Frame-ms bei 1 Hand Standard 10 cm, 1 Hand Fat 30 cm (Tröpfchen-Obergrenze), 2 Hände Stress 8; Speicher nach 10 Strichen; Wirkung der Mipmaps (ruhiges Bild aus 2 m? kein Schwarz/Schimmern am Rand? Flackern beim Malen?).
+- Ziele: Frame ≤ 13,9 ms (72 Hz), Tröpfchen-CPU < 3 ms pro Hand, Speicher für ein 2-m-Poster < 150 MB.
+
 ## Dose in der Hand (D32)
 - Die Dose steht **aufrecht** in der Hand, die **Düse zeigt nach vorn**, der **Sprühkopf liegt dort, wo dein Zeigefinger auf dem Trigger ruht**. Der Sprühstrahl beginnt an der Düsenöffnung. Das Etikett mit dem Füllstandsfenster zeigt zu dir.
 - **Auf dem Quest prüfen und ggf. abstimmen** (`CAN_NOZZLE_OFFSET` in `src/spikes/m4-shelf.ts`, Strahlsystem x/y/z in Metern, Standard 0 / −0,035 / +0,05): Sitzt der Sprühkopf unter dem Zeigefinger? Passt die Neigung der Dose zur Handhaltung (Achse = Controller-Oben)? Fühlt sich der Abstand der Düse zum Treffpunkt richtig an?

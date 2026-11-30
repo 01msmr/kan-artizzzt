@@ -52,6 +52,9 @@ export class PaintHistory {
     if (sketch) this.painters.set('sketch', sketch);
   }
 
+  /** Speicher der Checkpoints (Bytes). */
+  get checkpointBytes(): number { let n = 0; for (const c of this.checkpoints.values()) n += c.width * c.height * 4; return n; }
+
   /** Checkpoint der Farbfläche (eingebrannte ältere Striche). */
   get checkpoint(): THREE.WebGLRenderTarget | null { return this.checkpoints.get('paint') ?? null; }
   private pt(surface: Surface): SegmentPainter { return this.painters.get(surface)!; }
