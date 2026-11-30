@@ -144,19 +144,19 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const f = (u - cdf[k]) / Math.max(cdf[k + 1] - cdf[k], 1e-12);
     const th = (k + f) * dth;
     const psi = 2 * Math.PI * rng();
-    // Achse (px, py, −az) und zwei dazu senkrechte Vektoren
+    // Achse (px, py, −az) und zwei dazu senkrechte Vektoren (skalar gerechnet: keine Allokation je Tröpfchen, schont den GC)
     const norm = Math.hypot(px, py, az);
-    const A = [px / norm, py / norm, -az / norm];
+    const a0 = px / norm, a1 = py / norm, a2 = -az / norm;
     // e1 = normalize(cross(A, ez)); ist A parallel zu ez, dann ex
-    let ux = A[1], uy = -A[0];
+    let ux = a1, uy = -a0;
     let ul = Math.hypot(ux, uy);
     if (ul < 1e-6) { ux = 1; uy = 0; ul = 1; }
-    const e1 = [ux / ul, uy / ul, 0];
-    const e2 = [A[1] * e1[2] - A[2] * e1[1], A[2] * e1[0] - A[0] * e1[2], A[0] * e1[1] - A[1] * e1[0]];
+    const e10 = ux / ul, e11 = uy / ul;                              // e1.z = 0
+    const e20 = -a2 * e11, e21 = a2 * e10, e22 = a0 * e11 - a1 * e10;
     const ct = Math.cos(th), st = Math.sin(th), cp = Math.cos(psi), sp = Math.sin(psi);
-    const dx = A[0] * ct + st * (cp * e1[0] + sp * e2[0]);
-    const dy = A[1] * ct + st * (cp * e1[1] + sp * e2[1]);
-    const dz = A[2] * ct + st * (cp * e1[2] + sp * e2[2]);
+    const dx = a0 * ct + st * (cp * e10 + sp * e20);
+    const dy = a1 * ct + st * (cp * e11 + sp * e21);
+    const dz = a2 * ct + st * (sp * e22);
     if (dz > -1e-4) return;                                         // fliegt von der Wand weg (offener Kegel): trifft nie
     const sdist = ph / -dz;
     const wx = nx + dx * sdist, wy = ny + dy * sdist;
