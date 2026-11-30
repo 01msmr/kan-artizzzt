@@ -223,3 +223,47 @@ describe('M1 Mixed Reality (erkannte Ebenen, simuliertes Wohnzimmer)', () => {
     expect(errors).toEqual([]);
   });
 });
+
+describe('M1 geneigte Dose: schräge Schnittebene des Sprühkegels (simulierte Quest)', () => {
+  it('senkrecht symmetrisch, stark geneigt asymmetrisch gemäß h·tan(α∓β): nahe Seite kürzer, ferne länger', async () => {
+    const { page, errors } = await openSpike(env, 'm1', { mode: 'VR' });
+    await frames(page, 5);
+    await aim(page, [-0.5, 1.8, -4.5]); await press(page, 'trigger');
+    await aim(page, [0.5, 1.0, -4.5]); await press(page, 'trigger');           // Poster 1,0 x 0,8 m, Mitte (0, 1,4, -4,5): Canvas 1280 x 1024 px
+    expect((await state(page)).toolState).toBe('done');
+
+    /** Dwell mit gegebener Handpose, liefert die äußeren Kanten (3 % vom Maximum) des Flecks in der Mittelzeile (Canvas-px) */
+    const spot = async (from: V) => {
+      await page.evaluate(() => (window as any).__kan.spike.poster.paint.clear());
+      await frames(page, 2);
+      await aimController(page, 'right', from, [0, 1.4, -4.5]); await frames(page, 3);
+      await trigger(page, 'right', 1); await frames(page, 10); await trigger(page, 'right', 0); await frames(page, 3);
+      return page.evaluate(() => {
+        const k = (window as any).__kan; const p = k.spike.poster.painter;
+        const buf = new Uint8Array(p.width * p.height * 4);
+        k.app.renderer.readRenderTargetPixels(p.rt, 0, 0, p.width, p.height, buf);
+        const y = Math.round(p.height / 2);
+        const r: number[] = []; for (let x = 0; x < p.width; x++) r.push(buf[(y * p.width + x) * 4 + 3]);
+        const max = Math.max(...r); const lo = r.findIndex((v) => v >= max * 0.03); const hi = r.length - 1 - [...r].reverse().findIndex((v) => v >= max * 0.03);
+        return { lo, hi: hi + 1, max, cx: p.width / 2, pxPerM: k.spike.poster.pxPerM as number };
+      });
+    };
+    const perp = await spot([0, 1.4, -4.2]);
+    expect(perp.max).toBeGreaterThan(30);
+    expect(Math.abs((perp.cx - perp.lo) - (perp.hi - perp.cx))).toBeLessThanOrEqual(4);   // senkrecht: symmetrisch
+
+    const tilt = await spot([-0.6, 1.4, -4.3]);                                           // von links, α ≈ 71,6°, h = 0,2 m
+    const h = 0.2 * perp.pxPerM, alpha = Math.atan2(0.6, 0.2), beta = (8 * Math.PI) / 360;
+    const hit = h * Math.tan(alpha);
+    // Die äußere Kante (3 % vom Maximum) liegt zwischen der 50-%-Kante des Randprofils (Standard-Kopf, soft 0,6 → θ ≈ 0,7·β) und der vollen Kegelkante (θ = β).
+    // Die Farbdichte fällt zur fernen Seite auf ca. 40 % (Abstand³), dort liegt die Kante etwas weiter innen als bei gleichmäßiger Dichte.
+    const edge = (b: number) => ({ near: h * Math.tan(alpha - b) - hit, far: h * Math.tan(alpha + b) - hit });
+    const half = edge(0.7 * beta), full = edge(beta);
+    expect(tilt.lo - tilt.cx).toBeGreaterThanOrEqual(full.near - 6);
+    expect(tilt.lo - tilt.cx).toBeLessThanOrEqual(half.near + 6);
+    expect(tilt.hi - tilt.cx).toBeGreaterThanOrEqual(half.far - 6);
+    expect(tilt.hi - tilt.cx).toBeLessThanOrEqual(full.far + 6);
+    expect(tilt.hi - tilt.cx).toBeGreaterThan((tilt.cx - tilt.lo) * 1.25);               // ferne Seite deutlich länger
+    expect(errors).toEqual([]);
+  });
+});

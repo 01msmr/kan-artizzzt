@@ -125,7 +125,12 @@ Parameter pro Cap: `coneAngle`, `flowRate`, `brushMask`, `ovalAspect`, `noiseSca
 - Farbmenge pro Segment ∝ `flow * dt` (schnelle Bewegung = dünner, wie in echt).
 - Sprüh-Körnung über texelfestes Hash-Rauschen × Frame-Seed (kein Doppelzählen an Segmentübergängen).
 
-**Schräge Treffer:** Footprint wird zur Ellipse (Hauptachse ∝ 1/cos θ). Weicher, länglicher Fleck bei flachem Winkel. Das passt zur Realität.
+**Geneigte Dose (Kegelschnitt):** Der Sprühstrahl ist ein Kegel (Spitze = Düse, halber Öffnungswinkel β). Trifft die Achse die Wand unter dem Winkel α zur Normale,
+ist der Fleck die schräge Schnittebene des Kegels bei Düsenhöhe h: nahe Kante h·tan(α−β), ferne Kante h·tan(α+β) (vom Fußpunkt der Düse aus), offen ab α+β ≥ 90°.
+Der Treffpunkt der Achse liegt nicht in der Mitte des Flecks. Pro Wandpunkt wird der Strahl von der Düse dorthin gerechnet: Farbmenge ∝ Profil(θ/β) · cos φ / d²
+(θ Winkel zur Achse, φ Auftreffwinkel, d Abstand). Daraus folgen von selbst: die **nahe Kante ist scharf** (dichter an der Düse, derselbe Winkel ist eine kürzere Strecke),
+die **ferne weich und dünn**, die Mitte verschoben. Pose = Düsenposition aus dem Controllerstrahl (`src/common/cone.ts`), Pinsel im Shader (`src/common/painter.ts`).
+Runde Köpfe nutzen diesen Pinsel, nicht-runde (Fan) folgen als Sonderfall.
 
 **Genauigkeit für scharfe Kanten (nah + diagonal):**
 - **One-Euro-Filter** auf der Düsenpose: bei langsamer Bewegung stark glätten, bei schneller kaum.
