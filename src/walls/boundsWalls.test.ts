@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundsKey, mergedEdges, pickWall, polygonArea, projectOnWall, refineOffset, wallFromTouches, wallsFromBounds, MIN_ROOM_AREA } from './boundsWalls';
+import { airWall, arcFrame, boundsKey, mergedEdges, pickWall, polygonArea, projectOnWall, refineOffset, rotateY, wallFromTouches, wallsFromBounds, AIR_DIST_MAX, AIR_DIST_MIN, MIN_ROOM_AREA } from './boundsWalls';
 import { raycastPlanes } from './planes';
 
 const room = [[-2, -1.5], [2, -1.5], [2, 1.5], [-2, 1.5]] as [number, number][];            // 4 × 3 m, Nutzer in der Mitte
@@ -84,5 +84,50 @@ describe('Wände aus der Begrenzung', () => {
     // zwei fast gleiche Punkte (< 30 cm) → wie eine Berührung
     const same = wallFromTouches([[0, 1.3, -1.4], [0.05, 1.3, -1.4]], head)!;
     expect(same.polygon[1][0]).toBeCloseTo(2, 6);
+  });
+});
+
+describe('Luftwand (Stationary) und Bogen-Layout', () => {
+  const head: [number, number, number] = [0.2, 1.6, 0.1];
+  it('Luftwand: quer zur Blickrichtung im Abstand, Normale zum Nutzer, auf Armreichweite begrenzt', () => {
+    const w = airWall(head, [0, 0.3, -1]);                                         // Höhenanteil der Blickrichtung zählt nicht
+    expect(w.origin[0]).toBeCloseTo(0.2, 6); expect(w.origin[2]).toBeCloseTo(0.1 - 0.7, 6); expect(w.origin[1]).toBeCloseTo(1.25, 6);
+    expect(w.y[2]).toBeCloseTo(1, 6);                                              // zum Nutzer (+z)
+    expect(w.x[0]).toBeCloseTo(1, 6);                                              // rechts = +x beim Blick nach −z
+    expect(w.placeable).toBe(true);
+    expect(airWall(head, [0, 0, -1], 3).origin[2]).toBeCloseTo(0.1 - AIR_DIST_MAX, 6);
+    expect(airWall(head, [0, 0, -1], 0.1).origin[2]).toBeCloseTo(0.1 - AIR_DIST_MIN, 6);
+    const hit = raycastPlanes([w], head, [0, 0, -1])!;
+    expect(hit.t).toBeCloseTo(0.7, 6);
+  });
+
+  it('Luftwand folgt der Blickrichtung (nach rechts gedreht)', () => {
+    const w = airWall([0, 1.6, 0], [1, 0, 0]);                                      // Blick nach +x
+    expect(w.origin[0]).toBeCloseTo(0.7, 6);
+    expect(w.y[0]).toBeCloseTo(-1, 6);
+  });
+
+  it('rotateY dreht gegen den Uhrzeigersinn von oben', () => {
+    const r = rotateY([0, 0, -1], 90);                                              // von −z nach −x
+    expect(r[0]).toBeCloseTo(-1, 6); expect(r[2]).toBeCloseTo(0, 6);
+  });
+
+  it('Bogen: Regal rechts (+55°), Marker-Wand links (−55°), beide im Abstand der Wand und dem Nutzer zugewandt', () => {
+    const c: [number, number] = [0.2, 0.1], fwd: [number, number, number] = [0, 0, -1];
+    const shelf = arcFrame(c, fwd, 0.7, 55), marker = arcFrame(c, fwd, 0.7, -55);
+    expect(shelf.origin[0] - c[0]).toBeCloseTo(0.7 * Math.sin((55 * Math.PI) / 180), 6);
+    expect(shelf.origin[2] - c[1]).toBeCloseTo(-0.7 * Math.cos((55 * Math.PI) / 180), 6);
+    expect(marker.origin[0] - c[0]).toBeCloseTo(-(shelf.origin[0] - c[0]), 6);       // gespiegelt
+    for (const f of [shelf, marker]) {
+      expect(Math.hypot(f.origin[0] - c[0], f.origin[2] - c[1])).toBeCloseTo(0.7, 6);
+      const toUser = [c[0] - f.origin[0], 0, c[1] - f.origin[2]]; const l = Math.hypot(toUser[0], toUser[2]);
+      expect(f.normal[0] * toUser[0] / l + f.normal[2] * toUser[2] / l).toBeCloseTo(1, 6);       // Normale zeigt zum Nutzer
+      // Rahmen wie ShelfFrame: rechts × oben = Normale
+      const up = [0, 1, 0]; const cr = [f.right[1] * up[2] - f.right[2] * up[1], f.right[2] * up[0] - f.right[0] * up[2], f.right[0] * up[1] - f.right[1] * up[0]];
+      expect(cr[0]).toBeCloseTo(f.normal[0], 6); expect(cr[2]).toBeCloseTo(f.normal[2], 6);
+    }
+    // Blick nach rechts gedreht (+x): „rechts" des Nutzers ist +z
+    const turned = arcFrame([0, 0], [1, 0, 0], 0.7, 55);
+    expect(turned.origin[2]).toBeGreaterThan(0.3);
   });
 });

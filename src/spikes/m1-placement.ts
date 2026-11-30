@@ -13,7 +13,8 @@ import { MrWallProvider } from '../walls/mrWall';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
 import { BoundsTracker } from '../walls/boundsTracker';
-import { boundsKey, MIN_ROOM_AREA, pickWall, polygonArea, refineOffset, wallFromTouches, wallsFromBounds } from '../walls/boundsWalls';
+import { airWall, AIR_DIST_MAX, AIR_DIST_MIN, boundsKey, MIN_ROOM_AREA, pickWall, polygonArea, refineOffset, wallFromTouches, wallsFromBounds } from '../walls/boundsWalls';
+import { buildAirWallView } from '../walls/airWallView';
 import type { PlaneData } from '../walls/planes';
 
 const ASPECTS: { name: string; v: number | null }[] = [
@@ -47,7 +48,13 @@ export class M1Placement implements Spike {
   provider: WallProvider = new StaticWallProvider(virtualRoom());
   mr: MrWallProvider | null = null;
   /** Woher die Wände kommen: erkannte Raumebenen (AR und, wenn der Browser sie liefert, auch VR) oder der feste virtuelle Raum. */
-  wallSource: 'planes' | 'bounds' | 'touch' | 'virtual' = 'virtual';
+  wallSource: 'planes' | 'bounds' | 'touch' | 'air' | 'virtual' = 'virtual';
+  /** Wandmodus in VR: automatisch (Ebenen > Begrenzung > Berühren > virtuell, kleine Begrenzung = Stationary), Luftwand (Stationary) oder virtueller Raum. */
+  wallMode: 'auto' | 'air' | 'virtual' = 'auto';
+  /** Luftwand (Stationary): Ebene in Armreichweite, Standort und Blickrichtung dazu (für das Bogen-Layout). */
+  airWallPlane: PlaneData | null = null;
+  airCenter: [number, number] = [0, 0];
+  airFwd: Vec3 = [0, 0, -1];
   /** Roomscale-Begrenzung (VR) und Abgleich der Wände durch Berühren mit dem Controller. */
   bounds = new BoundsTracker();
   boundsWalls: PlaneData[] = [];
@@ -148,14 +155,31 @@ export class M1Placement implements Spike {
   }
 
   /** Statische Wände (Begrenzung oder Berührung) als Quelle setzen und in VR anzeigen. */
-  private useStaticWalls(app: App, source: 'bounds' | 'touch', planes: PlaneData[]): void {
+  private useStaticWalls(app: App, source: 'bounds' | 'touch' | 'air', planes: PlaneData[]): void {
     this.provider = new StaticWallProvider(planes);
     this.wallSource = source;
     this.room.visible = false;
     this.vrPlaneView?.removeFromParent();
-    this.vrPlaneView = buildRoomView(planes);
+    this.vrPlaneView = source === 'air' ? buildAirWallView(planes[0]) : buildRoomView(planes);
     app.scene.add(this.vrPlaneView);
     this.planeSig = '';
+  }
+
+  /** Kopfpose (Welt) für Luftwand und Berührungen. */
+  private head(app: App): { pos: Vec3; fwd: Vec3 } {
+    const cam = app.renderer.xr.getCamera(); cam.updateMatrixWorld();
+    const m = cam.matrixWorld;
+    return { pos: [m.elements[12], m.elements[13], m.elements[14]], fwd: [-m.elements[8], -m.elements[9], -m.elements[10]] };
+  }
+
+  /** Stationary: Luftwand in Armreichweite quer zur Blickrichtung (einmal erzeugt, mit Stick-Klick neu gesetzt). */
+  private ensureAirWall(app: App, why: string): void {
+    if (this.wallSource === 'air' && this.airWallPlane) return;
+    const h = this.head(app);
+    this.airFwd = h.fwd; this.airCenter = [h.pos[0], h.pos[2]];
+    this.airWallPlane = airWall(h.pos, h.fwd);
+    this.useStaticWalls(app, 'air', [this.airWallPlane]);
+    app.log.log(`Wände (VR): Luftwand in Armreichweite (${why}). Anderen Abstand/Richtung: Controller dorthin halten und Stick drücken (${AIR_DIST_MIN}–${AIR_DIST_MAX} m).`);
   }
 
   private storeKey(): string | null { return this.bounds.polygon ? `kan.wallOffsets.${boundsKey(this.bounds.polygon)}` : null; }
@@ -176,6 +200,11 @@ export class M1Placement implements Spike {
    */
   private updateVrWalls(app: App, dt: number): void {
     if (!this.inVr) return;
+    const poly0 = this.bounds.polygon;
+    const smallBounds = !!poly0 && poly0.length >= 3 && polygonArea(poly0) < MIN_ROOM_AREA;      // Stationary: kleiner fester Kreis um den Standort
+    if (this.wallMode === 'virtual') { if (this.wallSource !== 'virtual') this.useVirtualRoom(); return; }
+    if (this.wallMode === 'air' || smallBounds) { this.ensureAirWall(app, this.wallMode === 'air' ? 'gewählt' : 'Stationary-Begrenzung erkannt'); return; }
+    if (this.wallSource === 'air') { this.airWallPlane = null; this.wallSource = 'virtual'; this.clearPlaneView(); this.room.visible = true; }   // Modus verlassen
     const planes = this.mr?.planes ?? [];
     const havePlaneWalls = planes.some((p) => p.placeable);
     if (havePlaneWalls) {
@@ -209,6 +238,18 @@ export class M1Placement implements Spike {
    */
   protected touchRealWall(app: App, tip: Vec3): void {
     if (!this.inVr || this.poster) return;
+    if (this.wallSource === 'air') {
+      const h = this.head(app);
+      const dir: Vec3 = [tip[0] - h.pos[0], 0, tip[2] - h.pos[2]];
+      const dist = Math.hypot(dir[0], dir[2]);
+      if (dist < 0.05) return;
+      this.airFwd = dir; this.airCenter = [h.pos[0], h.pos[2]];
+      this.airWallPlane = airWall(h.pos, dir, dist);
+      this.useStaticWalls(app, 'air', [this.airWallPlane]);
+      app.log.log(`Luftwand gesetzt: ${(Math.min(AIR_DIST_MAX, Math.max(AIR_DIST_MIN, dist)) * 100).toFixed(0)} cm vor dir.`);
+      app.input.pulse(app.input.right, 0.5, 40); app.sfx.once('pin', tip);
+      return;
+    }
     if (this.wallSource === 'planes') { app.log.log('Wände sind erkannt: kein Abgleich nötig.'); return; }
     if (this.wallSource === 'bounds') {
       const pick = pickWall(this.boundsWalls, tip);
@@ -327,6 +368,7 @@ export class M1Placement implements Spike {
         { id: 'redo', kind: 'button', label: 'Wiederholen', onPress: () => { poster.paint.redo(); } },
       );
     }
+    if (this.inVr) items.push({ id: 'wallmode', kind: 'cycle', label: 'Wand', value: ({ auto: 'automatisch', air: 'Luftwand (Stationary)', virtual: 'virtueller Raum' } as const)[this.wallMode], onPress: () => { this.wallMode = this.wallMode === 'auto' ? 'air' : this.wallMode === 'air' ? 'virtual' : 'auto'; this.airWallPlane = null; this.noWallS = 0; } });
     items.push({
       id: 'aspect', kind: 'cycle', label: 'Seitenverhältnis', value: ASPECTS[this.aspectIdx].name,
       onPress: () => { this.aspectIdx = (this.aspectIdx + 1) % ASPECTS.length; this.tool.setAspect(ASPECTS[this.aspectIdx].v); },
