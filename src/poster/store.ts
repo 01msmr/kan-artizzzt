@@ -17,6 +17,8 @@ export interface PosterMeta {
 export interface PosterRecord extends PosterMeta {
   /** Transparentes PNG des Canvas (zum Wiederherstellen). */
   png: Blob;
+  /** Vorzeichnung (transparentes PNG), nur wenn es eine gibt. Sie gehört nicht zum fertigen Poster und kommt nicht in den Download. */
+  sketchPng?: Blob;
   thumb: Blob;
 }
 
