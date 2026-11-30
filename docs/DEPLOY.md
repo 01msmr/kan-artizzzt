@@ -14,7 +14,7 @@ Push/Merge auf main ──► GitHub Action "Build deploy branch" (Typecheck, Te
 - `scripts/publish-dist.sh` schreibt `dist/` als **normalen Fast-Forward-Commit** in den Branch `deploy` (kein Force-Push, damit Plesks Pull nie auf umgeschriebener Historie scheitert).
   Ändert sich der Build nicht, entsteht kein Commit.
 - `public/.htaccess` (liegt im Build): HTTPS-Weiterleitung, HTML ohne Cache, gehashte Assets lange gecacht.
-- `.github/workflows/ci.yml` prüft zusätzlich bei jedem Push/PR (inklusive E2E mit simulierter Quest 3).
+- `.github/workflows/ci.yml` prüft zusätzlich bei jedem Push/PR Typen, Unit-Tests und Build (Job `check`). Die e2e-Tests (simulierte Quest 3) laufen nur noch von Hand: GitHub → Actions → CI → Run workflow.
 
 ## Einrichtung in Plesk (einmalig)
 

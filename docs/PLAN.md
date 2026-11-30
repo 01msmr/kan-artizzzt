@@ -1,6 +1,22 @@
 # Kan Artizzzt – Gesamtplan (v2)
 
-Stand: 2026-11-29 · Status: Planung, kein Code
+Stand: 2026-11-30 · Status: umgesetzt (außer wenigen offenen Punkten), Test auf der echten Quest steht aus. Dieser Plan ist die ursprüngliche Planung; was später entschieden oder anders gebaut wurde, steht in `docs/DECISIONS.md`, die Bedienung in `docs/BEDIENUNG.md`, der Aufbau in `docs/ARCHITEKTUR.md`.
+
+## Stand der Umsetzung
+
+| # | Stand | Anmerkung |
+|---|---|---|
+| M0 | ✔ Code, **Quest-Messung offen** | S1–S4 als Spikes (`#s1`…`#s4`) |
+| M1 | ✔ | Poster-Platzierung, Wände in AR und VR (D33/D34) |
+| M2–M3 | ✔ | Segmente, dann **Tröpfchen-Spray** (D26), Dose in der Hand (D32), Ton (D22) |
+| M4 | ✔ | Regal, Dosenwechsel; **eine Dose zur Zeit** statt Dual-Wield (D29) |
+| M5 | ✔ | Füllmenge, Leerlaufen, Nachschub/Knappheit, Schütteln |
+| M6 | ✔ | Köpfe Skinny/Standard/Fat/Fan/Soft |
+| M7 | ✔ | Drips, Undo mit Ebenen (D27), Export, Galerie, Persistenz (MR-Poster brauchen Anker/S4) |
+| M8 | ✔ teilweise | **Schablonen** (D29), Vorzeichnung (D28); Lineal/Malerkrepp gehen in den Schablonen auf |
+| neu | ✔ | Marker-Wand mit Mappe und Skalen (D24/D25), Ecken-Regeln (D31), Handgelenk-Menü (D23), Performance-Messung (D35) |
+
+Offen: Quest-Tests, Kachelung > 2 m, Zeit-Mindmap der Historie, Fan als Sonderfall des Tröpfchenmodells, Schablonen-Extras (Lochformen, Buchstaben, Wellenkante), GPU-Erzeugung der Tröpfchen. Liste: Abschnitt „Offene Fragen“ in `docs/DECISIONS.md`.
 
 ## 1. Vision
 

@@ -190,9 +190,9 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
 ## Bekannte Grenzen des Spike-Codes
 - Nur am Desktop getestet (Headless-Chromium, Software-GL). Alle XR-spezifischen Pfade (Controllerpose, Plane Detection, Anchors,
   Offscreen-Rendern während `XRSession`) sind **noch nicht auf einer echten Quest gelaufen**.
-- Painter nutzt keine Mipmaps und keine Kachelung (M2).
+- Der Painter hat seit D35 Mipmaps und Anisotropie (gedrosselt); eine Kachelung für Poster > 2 m gibt es nicht (zurückgestellt).
 - Desktop/iPad: Der Strahl geht von der Kamera aus. Für Spotgröße und Deckkraft wird deshalb ein fester Sprühabstand angenommen (S2: 15 cm, S3: 8 cm). Verweilen zählt dort erst nach 3 Frames ohne Bewegung (Zeigerereignisse kommen seltener als Frames).
-- Spraymodell und Spray-Parameter sind nur Platzhalter (`src/common/spray.ts`).
+- Das Spraymodell (Menge, Abstand, Kegelwinkel in `src/common/spray.ts`, Tröpfchen in `src/common/droplets.ts`) ist plausibel, aber noch nicht auf der Quest abgestimmt.
 
 ## Automatische Tests (ohne Quest)
 - `npm test`: Unit-Tests der Kernlogik (`src/core`, Filter, Spraymodell).

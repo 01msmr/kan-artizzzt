@@ -47,11 +47,14 @@
 - Software-GL rendert nur ~10 fps. Zeitbasierte Verfahren (Schütteln, Filter) sind dort nicht aussagekräftig. Sie haben Unit-Tests bei 72 Hz, und die E2E-Tests nutzen feste Frame-Zeit.
 - Offscreen-Malen in eine RenderTarget-Textur während einer `XRSession` funktioniert (xr.enabled kurz abschalten).
 
-## Offene Fragen
-0. Plesk umstellen: Branch `deploy`, Bereitstellungspfad `httpdocs`, zusätzliche Aktion entfernen (siehe docs/DEPLOY.md).
-1. WebXR-Funktionsumfang auf Quest 3 (Plane Detection, Anchor-Persistenz): per Spike prüfen (M0).
-2. Distribution: nur Link/PWA oder Store? Falls Store → APK/PWA-Wrapper prüfen.
-3. Look: realistisch oder leicht stilisiert? (Default: leicht stilisiert)
-4. Knappheits-Modus: Standard aus oder an?
-5. Hand-Tracking: vorerst nein (Analog-Trigger ist beim Sprühen entscheidend).
-6. GitHub-Repo: `01msmr/kan-artizzzt` (Langname: Kan Artizzzt).
+## Offene Fragen (Stand 2026-11-30)
+1. **Quest-Test** (alles aus `docs/SPIKES.md`): Plane-Detection/`bounded-floor` in VR, Wand-Abgleich, Stationary-Erkennung, Dose in der Hand (`CAN_NOZZLE_OFFSET`), Schablonen, Ecken/Doppeltipp, Mipmaps, Messwerte (Frame, Tröpfchen, Speicher). Danach ggf. Handgelenk-Menü entfernen, wenn Marker-Wand und Skalen reichen.
+2. **Kachelung für Poster > 2 m** (heute eine Textur, höchstens 2048 px je Kante): bewusst zurückgestellt (D35), nur bei Bedarf laut Messwerten.
+3. **GPU-Erzeugung der Tröpfchen**: zurückgestellt; lohnt nur, wenn die CPU-Zeit auf der Quest zu hoch ist oder mehr als 2.500 Tröpfchen je Segment gewünscht sind.
+4. **Zeit-Mindmap der Historie** (Baum statt Liste, Wahl der Äste mit dem Marker per Checkbox): angedacht, nicht gebaut. Bis dahin gehen nach Rückgängig und neuem Strich die Wiederholen-Schritte verloren.
+5. **Fan-Kopf** als Sonderfall des Tröpfchenmodells (heute noch Dichtemodell, nicht maskiert); die Skizze wird nicht maskiert.
+6. **Schablonen-Extras:** Lochformen (Quadrat, Schlitz, Pfeil, Stern), Buchstaben/Zahlen, Wellenkante.
+7. **MR-Poster nach Neustart** wiederherstellen: braucht Anker (S4).
+8. D21: Gelenkmodulation bei sehr kleinen Kurvenradien und flachem Winkel gilt nur noch für Fan/runde Segmente (der Kegel-Pinsel als Tröpfchen ist nicht betroffen).
+
+Entschieden seit der ersten Fassung: Distribution = Link/PWA (artizzzt.msmr.co, siehe `docs/DEPLOY.md`), Look = leicht stilisiert, Hand-Tracking = nein, Repo = `01msmr/kan-artizzzt`, Knappheit = Standard aus (Skala *Vorrat*).
