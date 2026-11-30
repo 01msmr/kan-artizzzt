@@ -47,11 +47,13 @@ const NOZZLE_OFFSET = CAN_TOP;   // Oberkante des Sprühkopfs über dem Dosenmit
 /** Lage der Düsenöffnung im Koordinatensystem des Controller-Strahls (x rechts, y oben, −z nach vorn): hinter und unter der Strahlspitze, dort, wo der Trigger-Finger auf dem Sprühkopf liegt. Auf der Quest abzustimmen. */
 const CAN_NOZZLE_OFFSET: [number, number, number] = [0, -0.035, 0.05];
 /**
- * Dose in der Hand: Der lange Teil des Controllers (Griff) ist die Zylinderachse der Dose, der Sprühknopf liegt am vorderen Ende, der Zeigefinger
- * auf dem Trigger drückt entlang der Achse darauf. Die Düse sprüht seitlich, dorthin, wo der Zeigefinger zeigt: rechte Hand nach links, linke nach rechts.
- * Winkel der Griffachse über der Strahlachse (Controller-Zielstrahl, −z), in Grad. 0 = Achse genau entlang des Strahls. Auf der Quest abzustimmen.
+ * Dose in der Hand: Die Dosenachse (Druckachse des Sprühknopfs) liegt genau entgegen der mittleren Zugrichtung des Triggers, der Zeigefinger drückt also senkrecht von
+ * oben auf den Knopf. Die Düse sprüht seitlich (90° zur Achse), dorthin, wo der Zeigefinger zeigt: rechte Hand nach links, linke nach rechts.
+ * Winkel des Dosenkopfes gegen die Strahlachse (Controller-Zielstrahl, −z) in Grad: positiv = nach oben, negativ = nach unten, 0 = Kopf zeigt entlang des Strahls.
+ * Standard −20: Der Trigger wird nach hinten und leicht nach oben gezogen, der Dosenkopf zeigt also nach vorn und leicht nach unten. Auf der Quest abzustimmen
+ * (Testanzeige „Controller anzeigen“: gelbe Linie = Dosenachse).
  */
-const CAN_AXIS_TILT_DEG = 30;
+const CAN_AXIS_TILT_DEG = -20;
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
