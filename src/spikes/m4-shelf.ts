@@ -41,6 +41,9 @@ const NOZZLE_OFFSET = 0.082;   // Düsenspitze über dem Dosenmittelpunkt
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
+/** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */
+const SKETCH_COLOR = 0x4f7cff;
+const SKETCH_BRUSH = { soft: 0.25, grain: 0.55 };
 const WALL_ORIGIN_Y = 1.55;      // Höhe der Marker-Felder
 const MARKER_REACH = 0.10;       // Länge des Markers vor dem Controller (Spitze)
 const MARKER_DRAW_DIST = 0.03;   // gezeichnet wird nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist
@@ -59,6 +62,7 @@ const SCALES: ScaleDef[] = [
   { id: 'volume', label: 'Ton', x: 0, y: -0.12, w: 0.3, h: 0.06, labels: Array.from({ length: 11 }, (_, i) => (i === 0 ? 'aus' : `${i * 10} %`)) },
   { id: 'consumption', label: 'Verbrauch', x: 0, y: -0.19, w: 0.3, h: 0.06, labels: ['Spaß 0,5×', 'echt 1×', 'Test 25×'] },
   { id: 'scarcity', label: 'Vorrat', x: 0, y: -0.26, w: 0.3, h: 0.06, labels: ['unbegrenzt', 'knapp'] },
+  { id: 'sketch', label: 'Skizze', x: 0, y: -0.33, w: 0.3, h: 0.06, labels: ['aus', 'sichtbar'] },
 ];
 /** Stufe der Skala „Verbrauch" → Index in CONSUMPTION (dort: echt, Spaß, Test). */
 const CONSUMPTION_BY_STEP = [1, 0, 2];
@@ -257,13 +261,16 @@ export class M4Shelf extends M1Placement {
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), xr ? new THREE.Vector3(-d[0], -d[1], -d[2]) : new THREE.Vector3(f.normal[0], f.normal[1], f.normal[2]));
 
     const drawing = h.valid && h.trigger > 0.3 && Math.abs(dist) <= MARKER_DRAW_DIST;
-    if (!drawing) {
+    const loc = view.toLocal(tip);
+    const cur: V2 = [loc[0], loc[1]];
+    const onWall = !!wall.fieldAt(cur, 0.02) || wall.scales.some((sc) => sc.contains(cur, 0.02)) || !!wall.activeScale;
+    // Vorzeichnung auf dem Poster (Skizzenebene unter der Farbe), wenn der Marker nicht über der Marker-Wand ist
+    this.sketchStep(app, side, tip, drawing && !onWall);
+    if (!drawing || !onWall) {
       if (this.markerLast[side]) this.finishScale(app, h);        // Marker abgesetzt: gezogene Skala übernehmen
       this.markerLast[side] = null;
       return;
     }
-    const loc = view.toLocal(tip);
-    const cur: V2 = [loc[0], loc[1]];
     const first = this.markerLast[side] === null;
     const last = this.markerLast[side] ?? cur;
     this.markerLast[side] = cur;
@@ -275,6 +282,24 @@ export class M4Shelf extends M1Placement {
       app.input.pulse(h, 0.6, 60);
       this.runField(app, id, tup(h.origin));
     }
+  }
+
+  /** Marker auf dem Poster: Strich auf der Skizzenebene (liegt unter der Farbe, kommt nicht in den Export). */
+  private sketchStep(app: App, side: Side, tip: Vec3, on: boolean): void {
+    const poster = this.poster;
+    const key = `sketch-${side}`;
+    if (!poster || this.torn || this.leaving) { poster?.paint.end(key); return; }
+    const r = poster.rect;
+    const uv = toUV(r, tip);
+    const off = (tip[0] - r.center[0]) * r.normal[0] + (tip[1] - r.center[1]) * r.normal[1] + (tip[2] - r.center[2]) * r.normal[2];
+    const inside = uv.u >= 0 && uv.u <= 1 && uv.v >= 0 && uv.v <= 1 && Math.abs(off) <= MARKER_DRAW_DIST + 0.004;
+    if (!on || !inside) { poster.paint.end(key); return; }
+    poster.paint.extend(key, {
+      x: uv.u * poster.painter.width, y: uv.v * poster.painter.height, r: Math.max(1, (MARKER_WIDTH_M / 2) * poster.pxPerM), flow: 0.9,
+      color: SKETCH_COLOR, brush: SKETCH_BRUSH, dripFactor: 0, surface: 'sketch', dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,
+    });
+    poster.lock();
+    app.input.pulse(this.hand(app, side), 0.1, 20);
   }
 
   private finishScale(app: App, h: ReturnType<M4Shelf['hand']>): void {
@@ -292,6 +317,7 @@ export class M4Shelf extends M1Placement {
       if (value > 0 || final) app.sfx.once('tick');
       return;
     }
+    if (id === 'sketch') { this.poster?.setSketchVisible(value === 1); return; }
     if (!final) return;
     if (id === 'consumption') this.consumptionIdx = CONSUMPTION_BY_STEP[value] ?? 0;
     else if (id === 'scarcity') {
@@ -307,6 +333,7 @@ export class M4Shelf extends M1Placement {
     w.setValue('volume', app.sfx.muted ? 0 : Math.round(app.sfx.volume * 10));
     w.setValue('consumption', Math.max(0, CONSUMPTION_BY_STEP.indexOf(this.consumptionIdx)));
     w.setValue('scarcity', this.scarcity ? 1 : 0);
+    w.setValue('sketch', this.poster?.sketchVisible === false ? 0 : 1);
   }
 
   private runField(app: App, id: string, at: Vec3): void {

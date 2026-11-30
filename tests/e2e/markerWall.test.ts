@@ -213,3 +213,64 @@ describe('Marker-Skalen', () => {
     expect(await spike<boolean>(page, "s.markerWall.scale('volume').pending === null && s.markerWall.scale('volume').value > 0")).toBe(true);
   });
 });
+
+describe('Vorzeichnung (Marker auf dem Poster)', () => {
+  const maxA = (page: Page, which: 'painter' | 'sketchPainter') => page.evaluate((w) => {
+    const k = (window as any).__kan; const p = k.spike.poster[w]; const buf = new Uint8Array(p.width * p.height * 4);
+    k.app.renderer.readRenderTargetPixels(p.rt, 0, 0, p.width, p.height, buf);
+    let a = 0; for (let i = 3; i < buf.length; i += 4) if (buf[i] > a) a = buf[i];
+    return a;
+  }, which);
+  /** Marker waagerecht über das Poster ziehen (Spitze 1 cm vor dem Papier). */
+  async function sketch(page: Page, y: number, x0 = -0.25, x1 = 0.25): Promise<void> {
+    const tipZ = -4.5 + 0.013;
+    await aimController(page, 'right', [x0, y, tipZ + 0.1], [x0, y, tipZ - 1]); await frames(page, 2);
+    await trigger(page, 'right', 1); await frames(page, 2);
+    await aimController(page, 'right', [x1, y, tipZ + 0.1], [x1, y, tipZ - 1]); await frames(page, 3);
+    await trigger(page, 'right', 0); await frames(page, 3);
+  }
+  const paintStroke = (page: Page) => page.evaluate(() => { const s = (window as any).__kan.spike; for (let i = 0; i < 12; i++) { s.poster.paint.extend('right', { x: 100 + i * 10, y: 300, r: 12, flow: 0.8, color: 0xe53935, brush: { soft: 0.4, grain: 0 }, dripFactor: 0, dwellFrames: 0 }); s.poster.paint.update(1 / 72); } s.poster.paint.end('right'); s.poster.paint.update(1 / 72); s.poster.lock(); });
+
+  it('Marker auf dem Poster zeichnet auf die Skizzenebene (nicht in die Farbe), sperrt Größenänderung und trifft keine Felder', async () => {
+    const { page, errors } = await setup(env, 'm4');
+    await frames(page, 3);
+    expect(await maxA(page, 'sketchPainter')).toBe(0);
+    await sketch(page, 1.4);
+    expect(await maxA(page, 'sketchPainter')).toBeGreaterThan(150);
+    expect(await maxA(page, 'painter')).toBe(0);                          // Export enthält keine Skizze
+    expect(await spike<boolean>(page, 's.poster.locked')).toBe(true);
+    expect(await coverage(page, 'undo')).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('gemeinsame Zeitleiste: Undo nimmt zuerst die Skizze, dann die Farbe zurück; Redo in umgekehrter Reihenfolge', async () => {
+    const { page } = await setup(env, 'm4');
+    await frames(page, 3);
+    await paintStroke(page);
+    await sketch(page, 1.4);
+    expect(await maxA(page, 'painter')).toBeGreaterThan(100); expect(await maxA(page, 'sketchPainter')).toBeGreaterThan(100);
+    await page.evaluate(() => (window as any).__kan.spike.poster.paint.undo()); await frames(page, 2);
+    expect(await maxA(page, 'sketchPainter')).toBe(0); expect(await maxA(page, 'painter')).toBeGreaterThan(100);
+    await page.evaluate(() => (window as any).__kan.spike.poster.paint.undo()); await frames(page, 2);
+    expect(await maxA(page, 'painter')).toBe(0);
+    await page.evaluate(() => { const p = (window as any).__kan.spike.poster.paint; p.redo(); }); await frames(page, 2);
+    expect(await maxA(page, 'painter')).toBeGreaterThan(100); expect(await maxA(page, 'sketchPainter')).toBe(0);
+    await page.evaluate(() => { const p = (window as any).__kan.spike.poster.paint; p.redo(); }); await frames(page, 2);
+    expect(await maxA(page, 'sketchPainter')).toBeGreaterThan(100);
+  });
+
+  it('Skala „Skizze" blendet die Vorzeichnung aus und ein; die Skizze bleibt erhalten', async () => {
+    const { page } = await setup(env, 'm4');
+    await frames(page, 3);
+    await sketch(page, 1.4);
+    expect(await spike<boolean>(page, 's.poster.sketchVisible')).toBe(true);
+    const w = await wallPos(page);
+    const tipZ = w.z + 0.01, y = w.y - 0.33, x = (u: number) => w.x - 0.15 + 0.3 * u;
+    await aimController(page, 'right', [x(0.95), y, tipZ + 0.1], [x(0.95), y, tipZ - 1]); await frames(page, 2);
+    await trigger(page, 'right', 1); await frames(page, 2);
+    await aimController(page, 'right', [x(0.02), y, tipZ + 0.1], [x(0.02), y, tipZ - 1]); await frames(page, 3);
+    await trigger(page, 'right', 0); await frames(page, 3);
+    expect(await spike<boolean>(page, 's.poster.sketchVisible')).toBe(false);
+    expect(await maxA(page, 'sketchPainter')).toBeGreaterThan(100);        // nur ausgeblendet
+  });
+});

@@ -21,7 +21,7 @@ function scenario<T>(body: string, args: unknown = {}): Promise<T> {
       return { painter, session };
     };
     const snap = (m: any): Uint8Array => { m.session.painter.flush(); const b = new Uint8Array(W * H * 4); app.renderer.readRenderTargetPixels(m.painter.rt, 0, 0, W, H, b); return b; };
-    const eq = (a: Uint8Array, b: Uint8Array) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+    const eq = (a: Uint8Array, b: Uint8Array) => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) return false; return true; };   // Ebenen: gleich bis auf Rundung
     const blank = (a: Uint8Array) => { for (let i = 0; i < a.length; i++) if (a[i] !== 0) return false; return true; };
     const brushes = [{ soft: 0.6, grain: 0.6 }, { soft: 0.25, grain: 0.35 }, { soft: 0.5, grain: 1.0 }];
     // Strich: Linie von (x0,y0) nach (x1,y1) in n Schritten, danach beenden
@@ -207,5 +207,76 @@ describe('Drips', () => {
     expect(r.fast).toBe(1);                // nur der Strich selbst
     expect(r.skinnyDrips).toBe(1);
     expect(r.activeSkinny).toBe(0);
+  });
+});
+
+describe('Undo mit Ebenen', () => {
+  it('Undo/Redo erzeugen nichts neu: keine Segmente, keine Tröpfchen; Zeit unabhängig von der Strichlänge', async () => {
+    const r = await scenario<any>(`
+      const { mk, snap } = ctx; const m = mk(24);
+      // viele Tröpfchen-Striche (dicker Kegel, großer Abstand)
+      for (let s = 0; s < 4; s++) {
+        for (let i = 0; i < 40; i++) {
+          const spec = ctx.k.cone.coneSpec({ ax: 0, ay: 0, h: 380 }, 18, 1280);
+          m.session.extend('r', { x: 40 + i * 6, y: 60 + s * 70, r: 5, flow: 0.2, color: 0x43a047, brush: { soft: 0.5, grain: 0 }, dripFactor: 0, cone: spec });
+          m.session.update(1 / 72);
+        }
+        m.session.end('r'); m.session.update(1 / 72);
+      }
+      snap(m);
+      const p = m.session.painter; const gen0 = p.dropGenMs, flushed0 = p.dropletsLastFlush;
+      const t0 = performance.now();
+      for (let i = 0; i < 4; i++) m.session.undo();
+      for (let i = 0; i < 4; i++) m.session.redo();
+      snap(m);
+      const ms = performance.now() - t0;
+      return { ms, genUnchanged: p.dropGenMs === gen0, pending: p.pendingDroplets, layers: m.session.history.groupCount, bytes: m.session.history.layerBytes };
+    `);
+    expect(r.genUnchanged).toBe(true);          // keine Tröpfchen erzeugt
+    expect(r.pending).toBe(0);
+    expect(r.layers).toBe(4);
+    expect(r.bytes).toBeLessThan(4 * 512 * 512 * 4);   // kompakte Ebenen, nicht 4 volle Texturen
+  });
+
+  it('Speicherbudget: bei zu viel Ebenen-Speicher werden die ältesten in den Checkpoint eingebrannt', async () => {
+    const r = await scenario<any>(`
+      const { mk, snap, eq, stroke, brushes } = ctx; const m = mk(24);
+      m.session.history.maxBytes = 2 * 480 * 120 * 4;     // knapp zwei Striche
+      const A = [snap(m)];
+      for (let i = 0; i < 5; i++) { stroke(m, 'r', 20, 60 + i * 80, 480, 100 + i * 80, { color: [0xe53935, 0x1e88e5, 0x43a047, 0xfdd835, 0x8e24aa][i], brush: brushes[i % 3], r: 6 }); A.push(snap(m)); }
+      const out = { groups: m.session.history.groupCount, hasCheckpoint: !!m.session.history.checkpoint, steps: [] };
+      const full = snap(m);
+      let undone = 0; while (m.session.undo()) undone++;
+      out.undone = undone;
+      for (let i = 0; i < undone; i++) m.session.redo();
+      out.steps.push(['alles wieder da', eq(snap(m), full)]);
+      return out;
+    `);
+    expect(r.hasCheckpoint).toBe(true);
+    expect(r.groups).toBeLessThan(5);
+    expect(r.undone).toBe(r.groups);
+    for (const [name, ok] of r.steps) expect(ok, name).toBe(true);
+  });
+
+  it('Reihenfolge der Ebenen bleibt, auch wenn ein früherer Strich (samt Drips) zurückgenommen und wiederholt wird', async () => {
+    const r = await scenario<any>(`
+      const { mk, snap, eq, blank } = ctx; const m = mk(24, 5);
+      // Strich 1 verweilt (Drips laufen später), Strich 2 überdeckt ihn teilweise
+      for (let f = 0; f < 60; f++) { m.session.extend('r', { x: 300, y: 200, r: 6, flow: 0.33, color: 0xe53935, brush: { soft: 0.5, grain: 0 }, dripFactor: 1 }); m.session.update(1 / 72); }
+      m.session.end('r'); m.session.update(1 / 72);
+      for (let f = 0; f < 36; f++) m.session.update(1 / 72);
+      for (let i = 0; i <= 14; i++) { m.session.extend('l', { x: 200 + i * 14, y: 205, r: 12, flow: 0.9, color: 0x1e88e5, brush: { soft: 0.4, grain: 0 }, dripFactor: 0 }); m.session.update(1 / 72); }
+      m.session.end('l'); m.session.update(1 / 72);
+      for (let f = 0; f < 72 * 4; f++) m.session.update(1 / 72);
+      const full = snap(m);
+      const n = m.session.history.groupCount;
+      m.session.undo(); const one = !blank(snap(m));
+      while (m.session.undo()) {}
+      const empty = blank(snap(m));
+      while (m.session.redo()) {}
+      return { n, one, empty, same: eq(snap(m), full) };
+    `);
+    expect(r.n).toBeGreaterThanOrEqual(2);
+    expect(r.one).toBe(true); expect(r.empty).toBe(true); expect(r.same).toBe(true);
   });
 });

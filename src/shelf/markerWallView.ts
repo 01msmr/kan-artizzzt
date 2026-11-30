@@ -5,7 +5,7 @@ import { add, dot, scale, sub, type Vec3 } from '../core/vec';
 export interface WallFrame { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 }
 
 const PX_PER_M = 2000;
-export const INK_COLOR = '#ff7a1a';
+export const INK_COLOR = '#4f7cff';       // Skizzenblau: derselbe Marker schreibt auf Feldern und auf dem Poster
 /** Dicker Marker: 10 mm Strichbreite. */
 export const MARKER_WIDTH_M = 0.010;
 

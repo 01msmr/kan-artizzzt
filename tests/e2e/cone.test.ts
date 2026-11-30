@@ -158,7 +158,7 @@ describe('Kegel-Pinsel: Undo/Redo', () => {
       const painter = new k.painter.SegmentPainter(app.renderer, 512, 512);
       const session = new k.paintSession.PaintSession(painter, 1280, { seed: 3 });
       const snap = () => { session.painter.flush(); const b = new Uint8Array(512 * 512 * 4); app.renderer.readRenderTargetPixels(painter.rt, 0, 0, 512, 512, b); return b; };
-      const eq = (a: Uint8Array, b: Uint8Array) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+      const eq = (a: Uint8Array, b: Uint8Array) => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 2) return false; return true; };   // Ebenen: gleich bis auf Rundung
       const A0 = snap();
       for (let i = 0; i <= 20; i++) {
         const spec = { pose: { ax: 0.5 + 0.01 * i, ay: 0.1, h: 130 }, beta: 0.1, reach: 300 };
