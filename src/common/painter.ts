@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ConeSpec } from './cone';
+import type { StencilMask } from '../core/stencils';
 import { DEFAULT_DROPLETS, DropletBuffer, generateDroplets, type DropletConfig } from './droplets';
 
 const VERT = /* glsl */ `
@@ -160,6 +161,8 @@ export interface Segment {
   angle?: number; aspect?: number;
   /** Kegel-Pinsel (statt rundem Fleck): Düsenpose am Anfang/Ende, halber Öffnungswinkel β (rad) und Reichweite (Pixel). Radien werden dann nicht verwendet. */
   poseA?: [number, number, number]; poseB?: [number, number, number]; beta?: number; reach?: number;
+  /** Schablonen zwischen Düse und Wand (nur Kegel-Pinsel als Tröpfchen). Wird nicht protokolliert: Undo arbeitet mit Ebenen. */
+  masks?: readonly StencilMask[];
   /** Rauschmuster-Seed (nur für Wiederholungen: gleiche Segmente ergeben exakt die gleichen Pixel). Standard: fortlaufend. */
   seed?: number;
 }
@@ -365,7 +368,7 @@ export class SegmentPainter {
     const t0 = performance.now();
     generateDroplets({
       ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, poseA: pa, poseB: pb, beta: s.beta ?? 0, reach: s.reach ?? 0, flow: s.flow,
-      soft: this.material.uniforms.uSoft.value, seed, pxPerM: this.pxPerM,
+      soft: this.material.uniforms.uSoft.value, seed, pxPerM: this.pxPerM, masks: s.masks,
     }, this.droplets, this.dropBuf);
     this.dropGenAcc += performance.now() - t0;
     const n = this.dropBuf.count - before;
@@ -572,6 +575,8 @@ export class Stroke {
   private angle = 0;
   private aspect = 1;
   private coneOut = false;
+  /** Schablonen für die folgenden Segmente (Kegel-Pinsel als Tröpfchen). */
+  masks: readonly StencilMask[] | undefined;
 
   /**
    * dwellFrames: So viele Frames ohne Bewegung vergehen, bevor Verweilen Farbe sammelt. Bei Controllerpose 0 (jeder Frame
@@ -581,7 +586,7 @@ export class Stroke {
   constructor(readonly painter: SegmentPainter, public color: THREE.Color, private dwellFrames = 0, public emit?: (s: Segment) => void) {}
 
   private out(s: Segment): void {
-    if ((s.beta ?? 0) > 0) this.coneOut = true;
+    if ((s.beta ?? 0) > 0) { this.coneOut = true; if (this.masks) s.masks = this.masks; }
     if (this.emit) this.emit(s); else this.painter.add(s);
   }
 

@@ -13,6 +13,8 @@
  * auf die Nachbarpixel (Deckung bleibt erhalten, das Korn entspricht der echten Poisson-Statistik); gröbere Tröpfchen (Spritzer) sind echte Scheiben.
  */
 
+import { maskBlocks, type StencilMask } from '../core/stencils';
+
 export interface DropletConfig {
   /** Median des Tröpfchenradius (mm) der feinen Hauptmenge und Streuung (σ der Log-Normalverteilung). */
   medianMm: number; sigma: number;
@@ -35,6 +37,8 @@ export interface ConeSegmentIn {
   soft: number;
   seed: number;
   pxPerM: number;
+  /** Schablonen zwischen Düse und Wand: Tröpfchen, die auf ihrem undurchlässigen Teil auftreffen, kommen nicht durch. */
+  masks?: readonly StencilMask[];
 }
 
 /** Wachsender Puffer: je Tröpfchen x, y, Radius (Pixel). */
@@ -68,6 +72,7 @@ export function hashSeed(...v: number[]): number {
 }
 
 const TABLE = 32;
+const ORIFICE_RADIUS_MM = 1;
 const fr = Math.fround;
 
 /** Profil des Kegels: 1 im Kern, weicher Abfall zum Rand (Breite im Winkelraum: β · soft, mindestens ein Zwanzigstel). */
@@ -87,6 +92,7 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
   const ax = fr(s.ax), ay = fr(s.ay), bx = fr(s.bx), by = fr(s.by);
   const pA = [fr(s.poseA[0]), fr(s.poseA[1]), fr(s.poseA[2])], pB = [fr(s.poseB[0]), fr(s.poseB[1]), fr(s.poseB[2])];
   const beta = fr(s.beta), reach = fr(s.reach), flow = fr(s.flow), soft = fr(s.soft);
+  const masks = s.masks && s.masks.length ? s.masks : null;
   const stats: DropletStats = { count: 0, area: 0, expectedArea: 0 };
   if (!(flow > 0) || !(beta > 0)) return stats;
 
@@ -137,7 +143,7 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const px = pA[0] + (pB[0] - pA[0]) * t, py = pA[1] + (pB[1] - pA[1]) * t, ph = Math.max(pA[2] + (pB[2] - pA[2]) * t, 1e-3);
     const az = Math.sqrt(Math.max(1 - px * px - py * py, 0.0025));
     const dA = ph / az;
-    const nx = hx - dA * px, ny = hy - dA * py;                     // Düse (Fußpunkt), Höhe ph
+    let nx = hx - dA * px, ny = hy - dA * py;                       // Düse (Fußpunkt), Höhe ph
     // Winkel nach Tabelle (Inverse der Verteilungsfunktion, linear in der Stufe)
     const u = rng();
     let k = 0; while (k < TABLE - 1 && cdf[k + 1] < u) k++;
@@ -159,8 +165,19 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const dz = a2 * ct + st * (sp * e22);
     if (dz > -1e-4) return;                                         // fliegt von der Wand weg (offener Kegel): trifft nie
     const sdist = ph / -dz;
+    if (masks) {                                                    // Düsenöffnung: ca. 2 mm Durchmesser → leichter Halbschatten an der Schablonenkante
+      const ja = 2 * Math.PI * rng(), jr = ORIFICE_RADIUS_MM * mmPx * Math.sqrt(rng());
+      nx += Math.cos(ja) * jr; ny += Math.sin(ja) * jr;
+    }
     const wx = nx + dx * sdist, wy = ny + dy * sdist;
     if (Math.hypot(wx - hx, wy - hy) > reach) return;               // außerhalb der Reichweite (Begrenzung der Spur)
+    if (masks) {                                                    // Strahl ↔ Schablonenebene (Höhe zs über der Wand)
+      for (const m of masks) {
+        if (m.zs >= ph) continue;                                   // Schablone hinter der Düse: wirkt nicht
+        const k = (ph - Math.max(m.zs, 0)) / ph;
+        if (maskBlocks(m, nx + (wx - nx) * k, ny + (wy - ny) * k)) return;
+      }
+    }
     out.push(wx, wy, r);
     stats.count++; stats.area += Math.PI * r * r;
   };
