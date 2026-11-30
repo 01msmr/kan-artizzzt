@@ -6,13 +6,16 @@ export const STRIDE = 26;
 
 const MAX_BYTES_DEFAULT = 96 * 1024 * 1024;
 
-interface LayerEntry { id: number; group: number; kind: 'layer'; rt: THREE.WebGLRenderTarget; x: number; y: number; w: number; h: number }
-interface ClearEntry { id: number; group: number; kind: 'clear' }
+/** Fläche, auf die ein Eintrag wirkt: Farbe oder Vorzeichnung (liegt darunter). */
+export type Surface = 'paint' | 'sketch';
+interface LayerEntry { id: number; group: number; kind: 'layer'; surface: Surface; rt: THREE.WebGLRenderTarget; x: number; y: number; w: number; h: number }
+interface ClearEntry { id: number; group: number; kind: 'clear'; surface: Surface }
 type Entry = LayerEntry | ClearEntry;
 
 interface Open {
   group: number;
   data: number[];
+  surface: Surface;
   scratch: THREE.WebGLRenderTarget | null;
   release: ((rt: THREE.WebGLRenderTarget) => void) | null;
   bb: { x0: number; y0: number; x1: number; y1: number } | null;
@@ -38,9 +41,18 @@ export class PaintHistory {
   private redoStack: Entry[][] = [];
   private open = new Map<number, Open>();
   private nextId = 1;
-  checkpoint: THREE.WebGLRenderTarget | null = null;
+  private checkpoints = new Map<Surface, THREE.WebGLRenderTarget>();
+  private painters = new Map<Surface, SegmentPainter>();
 
-  constructor(private painter: SegmentPainter, public maxGroups = 24, public maxBytes = MAX_BYTES_DEFAULT) {}
+  /** `sketch`: optionale zweite Fläche für die Vorzeichnung. Die Historie ist eine gemeinsame Zeitleiste für beide. */
+  constructor(painter: SegmentPainter, public maxGroups = 24, public maxBytes = MAX_BYTES_DEFAULT, sketch?: SegmentPainter) {
+    this.painters.set('paint', painter);
+    if (sketch) this.painters.set('sketch', sketch);
+  }
+
+  /** Checkpoint der Farbfläche (eingebrannte ältere Striche). */
+  get checkpoint(): THREE.WebGLRenderTarget | null { return this.checkpoints.get('paint') ?? null; }
+  private pt(surface: Surface): SegmentPainter { return this.painters.get(surface)!; }
 
   get groupCount(): number { return new Set(this.entries.map((e) => e.group)).size; }
   get canUndo(): boolean { return this.entries.length > 0; }
@@ -52,9 +64,9 @@ export class PaintHistory {
    * Neuen Strich beginnen. `group`: zu welchem Strich er gehört (Drips gehören zum Strich, der sie ausgelöst hat).
    * `scratch`: Zwischenebene in Canvas-Größe, in die der Strich parallel gezeichnet wird; `release` gibt sie nach dem Abschluss zurück.
    */
-  begin(group?: number, scratch?: THREE.WebGLRenderTarget | null, release?: (rt: THREE.WebGLRenderTarget) => void): number {
+  begin(group?: number, scratch?: THREE.WebGLRenderTarget | null, release?: (rt: THREE.WebGLRenderTarget) => void, surface: Surface = 'paint'): number {
     const id = this.nextId++;
-    this.open.set(id, { group: group ?? id, data: [], scratch: scratch ?? null, release: release ?? null, bb: null });
+    this.open.set(id, { group: group ?? id, data: [], surface, scratch: scratch ?? null, release: release ?? null, bb: null });
     return id;
   }
 
@@ -69,7 +81,7 @@ export class PaintHistory {
     o.bb = b ? { x0: Math.min(b.x0, x0), y0: Math.min(b.y0, y0), x1: Math.max(b.x1, x1), y1: Math.max(b.y1, y1) } : { x0, y0, x1, y1 };
     if (o.scratch) return;
     o.data.push(s.ax, s.ay, s.bx, s.by, s.r0, s.r1, s.flow, s.color.r, s.color.g, s.color.b,
-      s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, s.angle ?? 0, s.aspect ?? 1, this.painter.lastSeed, soft, grain,
+      s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, s.angle ?? 0, s.aspect ?? 1, this.pt(o.surface).lastSeed, soft, grain,
       ...(s.poseA ?? [0, 0, 0]), ...(s.poseB ?? s.poseA ?? [0, 0, 0]), s.beta ?? 0, s.reach ?? 0);
   }
 
@@ -78,7 +90,7 @@ export class PaintHistory {
     const o = this.open.get(id);
     if (!o) return;
     this.open.delete(id);
-    const p = this.painter;
+    const p = this.pt(o.surface);
     const bb = o.bb;
     if (!bb) { if (o.scratch) o.release?.(o.scratch); return; }
     p.flush();                                                       // alles Anhängige ist jetzt auch in der Zwischenebene
@@ -93,31 +105,32 @@ export class PaintHistory {
       o.release?.(o.scratch);
     } else {
       if (o.data.length === 0) return;
-      rt = this.renderCompact(new Float32Array(o.data), x0, y0, w, h);
+      rt = this.renderCompact(p, new Float32Array(o.data), x0, y0, w, h);
     }
-    this.push({ id, group: o.group, kind: 'layer', rt, x: x0, y: y0, w, h });
+    this.push({ id, group: o.group, kind: 'layer', surface: o.surface, rt, x: x0, y: y0, w, h });
   }
 
   /** Poster leeren als rückgängig zu machender Eintrag. */
   addClear(): void {
     const id = this.nextId++;
-    this.push({ id, group: id, kind: 'clear' });
+    this.push({ id, group: id, kind: 'clear', surface: 'paint' });
   }
 
   undo(): boolean {
     if (this.entries.length === 0) return false;
     const g = this.entries[this.entries.length - 1].group;
-    this.redoStack.push(this.entries.filter((e) => e.group === g));
+    const unit = this.entries.filter((e) => e.group === g);
+    this.redoStack.push(unit);
     this.entries = this.entries.filter((e) => e.group !== g);
-    this.painter.flush();
-    this.rebuild();
+    this.flushAll();
+    for (const sf of new Set(unit.map((e) => e.surface))) this.rebuild(sf);
     return true;
   }
 
   redo(): boolean {
     const unit = this.redoStack.pop();
     if (!unit) return false;
-    this.painter.flush();
+    this.flushAll();
     this.entries.push(...unit);
     this.compose(unit);
     this.evict();
@@ -130,7 +143,8 @@ export class PaintHistory {
     for (const u of this.redoStack) for (const e of u) this.dispose1(e);
     for (const o of this.open.values()) if (o.scratch) o.release?.(o.scratch);
     this.entries = []; this.redoStack = []; this.open.clear();
-    this.checkpoint?.dispose(); this.checkpoint = null;
+    for (const c of this.checkpoints.values()) c.dispose();
+    this.checkpoints.clear();
   }
 
   dispose(): void { this.reset(); }
@@ -152,31 +166,37 @@ export class PaintHistory {
       const g = this.entries[0].group;
       const old = this.entries.filter((e) => e.group === g);
       this.entries = this.entries.filter((e) => e.group !== g);
-      this.checkpoint ??= this.painter.createTarget();
-      this.painter.flush();
-      this.compose(old, this.checkpoint);
+      this.flushAll();
+      for (const e of old) {
+        let cp = this.checkpoints.get(e.surface);
+        if (!cp) { cp = this.pt(e.surface).createTarget(); this.checkpoints.set(e.surface, cp); }
+        this.compose([e], cp);
+      }
       for (const e of old) this.dispose1(e);
     }
   }
 
-  /** Canvas aus Checkpoint (oder leer) und allen Ebenen neu aufbauen. */
-  private rebuild(): void {
-    if (this.checkpoint) this.painter.copyFrom(this.checkpoint); else this.painter.clear();
-    this.compose(this.entries);
+  private flushAll(): void { for (const p of this.painters.values()) p.flush(); }
+
+  /** Fläche aus Checkpoint (oder leer) und allen Ebenen neu aufbauen. */
+  private rebuild(surface: Surface): void {
+    const p = this.pt(surface);
+    const cp = this.checkpoints.get(surface);
+    if (cp) p.copyFrom(cp); else p.clear();
+    this.compose(this.entries.filter((e) => e.surface === surface));
   }
 
-  /** Ebenen der Reihe nach über das Ziel legen (Standard: Canvas). */
-  private compose(list: Entry[], target: THREE.WebGLRenderTarget = this.painter.rt): void {
-    const p = this.painter;
+  /** Ebenen der Reihe nach über ihre Fläche legen (oder über `target`, z. B. den Checkpoint). */
+  private compose(list: Entry[], target?: THREE.WebGLRenderTarget): void {
     for (const e of list) {
-      if (e.kind === 'clear') p.clear(target);
-      else p.drawLayer(e.rt, e.x, e.y, target);
+      const p = this.pt(e.surface);
+      if (e.kind === 'clear') p.clear(target ?? p.rt);
+      else p.drawLayer(e.rt, e.x, e.y, target ?? p.rt);
     }
   }
 
   /** Aufgezeichnete Segmente (Drips) in eine kompakte Ebene zeichnen. */
-  private renderCompact(d: Float32Array, x0: number, y0: number, w: number, h: number): THREE.WebGLRenderTarget {
-    const p = this.painter;
+  private renderCompact(p: SegmentPainter, d: Float32Array, x0: number, y0: number, w: number, h: number): THREE.WebGLRenderTarget {
     const rt = p.createLayerTarget(w, h);
     const prevBrush = p.brush, prevAuto = p.autoTarget, prevLayer = p.layerTarget;
     p.layerTarget = null;
