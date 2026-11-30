@@ -126,6 +126,11 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
   Zielwerte: CPU < 3 ms pro Hand, GPU < 1 ms. Rückgängig/Wiederholen erzeugt keine Tröpfchen mehr (Ebenen, D27). Zu prüfen: Speicher (Ebenen) und ob Rückgängig nach langem Sprühen sofort reagiert.
 - Aussehen prüfen: Körnung auf kurze Distanz, ob Sprühnebel realistisch wirkt, Spritzer zu viele/zu wenige (`DEFAULT_DROPLETS` in `src/common/droplets.ts`: Median, Streuung, Spritzer-Anteil).
 
+## Dose in der Hand (D32)
+- Die Dose steht **aufrecht** in der Hand, die **Düse zeigt nach vorn**, der **Sprühkopf liegt dort, wo dein Zeigefinger auf dem Trigger ruht**. Der Sprühstrahl beginnt an der Düsenöffnung. Das Etikett mit dem Füllstandsfenster zeigt zu dir.
+- **Auf dem Quest prüfen und ggf. abstimmen** (`CAN_NOZZLE_OFFSET` in `src/spikes/m4-shelf.ts`, Strahlsystem x/y/z in Metern, Standard 0 / −0,035 / +0,05): Sitzt der Sprühkopf unter dem Zeigefinger? Passt die Neigung der Dose zur Handhaltung (Achse = Controller-Oben)? Fühlt sich der Abstand der Düse zum Treffpunkt richtig an?
+- Der Zielstrahl ist nur noch sichtbar beim Platzieren/Größe ziehen (unbemaltes Poster) und am Menü.
+
 ## Schablonen (M8, M4, XR)
 - Die **freie Hand** (ohne Dose/Kopf/Poster) hält die gewählte Schablone. **Daumenstick links/rechts** wechselt rotierend: gerade Kante → Außenradius eng/mittel/groß (5/15/40 cm) → Innenradius eng/mittel/groß → keine (= Marker). Desktop: Q/E. Auch im Menü („Schablone", „Schablonen abnehmen").
 - Die Schablone hängt an der **Controller-Spitze**, parallel zur Wand; der Controller-Roll dreht sie. **Außenradius** = Scheibe (Farbe außen), **Innenradius** = Platte mit Loch (Farbe im Loch), **gerade Kante** = Platte unter der Kante.

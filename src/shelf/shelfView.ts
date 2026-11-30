@@ -25,25 +25,82 @@ export function makeCapMesh(hex: string): THREE.Group {
   return g;
 }
 
-/** Spraydose: Körper in der Farbe, Schulter, Düse und ein Füllstandsfenster an der Seite. Achse = Y, Düse oben. */
-export function makeCanMesh(hex: string): CanMesh {
+/** Düsenöffnung des Sprühkopfs im Koordinatensystem der Dose (Mitte der Dose = Ursprung, Y = Achse, Düse zeigt nach −Z). */
+export const CAN_NOZZLE_LOCAL = new THREE.Vector3(0, 0.078, -0.0225);
+/** Abstand Dosenmitte → Oberkante des Sprühkopfs. */
+export const CAN_TOP = 0.0855;
+
+const labelCache = new Map<string, THREE.CanvasTexture>();
+/** Etikett: Lackfarbe oben/unten, weißes Etikett mit Marke, Farbname und Inhalt, zylindrische Schattierung. Mitte des Bildes = Vorderseite (+Z). */
+function canTexture(hex: string, name: string): THREE.CanvasTexture {
+  const key = hex + name;
+  const hit = labelCache.get(key);
+  if (hit) return hit;
+  const W = 512, H = 256, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!;
+  g.fillStyle = hex; g.fillRect(0, 0, W, H);
+  // Etikett (weiß) über die mittleren zwei Drittel, Farbstreifen darunter
+  g.fillStyle = '#f4f1ea'; g.fillRect(0, H * 0.2, W, H * 0.58);
+  g.fillStyle = hex; g.fillRect(0, H * 0.78, W, H * 0.05); g.fillRect(0, H * 0.17, W, H * 0.03);
+  g.fillStyle = '#263238'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 44px system-ui, sans-serif'; g.fillText('KAN', W / 2, H * 0.34);
+  g.font = 'bold 26px system-ui, sans-serif'; g.fillText('ARTIZZZT', W / 2, H * 0.46);
+  g.font = 'bold 30px system-ui, sans-serif'; g.fillText(name.toUpperCase(), W / 2, H * 0.60);
+  g.font = '22px system-ui, sans-serif'; g.fillText('400 ml · Lackspray', W / 2, H * 0.71);
+  // zylindrische Schattierung: Vorderseite hell, Seiten dunkel (Mitte des Bildes = Vorderseite)
+  const sh = g.createLinearGradient(0, 0, W, 0);
+  sh.addColorStop(0, 'rgba(0,0,0,0.55)'); sh.addColorStop(0.18, 'rgba(0,0,0,0.18)'); sh.addColorStop(0.42, 'rgba(255,255,255,0.10)');
+  sh.addColorStop(0.5, 'rgba(255,255,255,0.0)'); sh.addColorStop(0.58, 'rgba(0,0,0,0.0)'); sh.addColorStop(0.82, 'rgba(0,0,0,0.18)'); sh.addColorStop(1, 'rgba(0,0,0,0.55)');
+  g.fillStyle = sh; g.fillRect(0, 0, W, H);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping; tex.offset.x = 0.5;      // Bildmitte → Vorderseite (+Z)
+  labelCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Lackspraydose wie in echt: 65 mm Durchmesser, 16 cm hoch, Etikett, silberne Schulter und Bodenrand, Ventilteller, Sprühkopf mit
+ * Düsenröhrchen und Fingerauflage. Achse = Y, Düse zeigt nach −Z (CAN_NOZZLE_LOCAL), Vorderseite (Etikett, Füllstandsfenster) nach +Z.
+ */
+export function makeCanMesh(hex: string, name = ''): CanMesh {
   const g = new THREE.Group() as CanMesh;
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(CAN_RADIUS, CAN_RADIUS, 0.13, 20), new THREE.MeshBasicMaterial({ color: hex }));
-  body.position.y = -0.015;
-  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.014, CAN_RADIUS, 0.02, 20), new THREE.MeshBasicMaterial({ color: 0xb0bec5 }));
-  shoulder.position.y = 0.06;
-  const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.014, 12), new THREE.MeshBasicMaterial({ color: 0xfafafa }));
-  nozzle.position.y = 0.077;
-  const track = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.1, 0.004), new THREE.MeshBasicMaterial({ color: 0x263238 }));
-  track.position.set(CAN_RADIUS + 0.001, -0.02, 0);
-  const fill = new THREE.Mesh(new THREE.BoxGeometry(0.008, 1, 0.006), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  fill.position.x = CAN_RADIUS + 0.002;
-  g.add(body, shoulder, nozzle, track, fill);
-  g.setCapColor = (c: string) => { (nozzle.material as THREE.MeshBasicMaterial).color.set(c); };
+  const silver = new THREE.MeshBasicMaterial({ color: 0xc5cdd2 });
+  const dark = new THREE.MeshBasicMaterial({ color: 0x263238 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(CAN_RADIUS, CAN_RADIUS, 0.12, 32, 1, true), new THREE.MeshBasicMaterial({ map: canTexture(hex, name) }));
+  body.position.y = -0.018;                                           // −0,078 … +0,042
+  // Schulter: Drehfläche vom Körperrand zum Hals
+  const prof = [[0.0330, 0.042], [0.0322, 0.046], [0.0295, 0.0505], [0.0245, 0.0550], [0.0185, 0.0585], [0.0140, 0.0605], [0.0135, 0.0620]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const shoulder = new THREE.Mesh(new THREE.LatheGeometry(prof, 32), new THREE.MeshBasicMaterial({ color: 0xb7c0c6, side: THREE.DoubleSide }));
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(CAN_RADIUS, CAN_RADIUS - 0.001, 0.004, 32), silver);     // Bodenrand
+  rim.position.y = -0.080;
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(CAN_RADIUS - 0.001, 32), silver);
+  bottom.rotation.x = Math.PI / 2; bottom.position.y = -0.0785;
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.0045, 24), silver);                     // Ventilteller
+  cup.position.y = 0.0642;
+  const capMat = new THREE.MeshBasicMaterial({ color: 0xfafafa });
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0112, 0.0175, 24), capMat);                      // Sprühkopf
+  cap.position.y = 0.0768;
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.0088, 0.0088, 0.0022, 24), dark);                        // Fingerauflage
+  pad.position.y = 0.0865;
+  const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.012, 12), dark);                       // Düsenröhrchen nach vorn
+  spout.rotation.x = Math.PI / 2; spout.position.set(0, CAN_NOZZLE_LOCAL.y, -0.0165);
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.0016, 10), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  hole.rotation.y = Math.PI; hole.position.set(0, CAN_NOZZLE_LOCAL.y, CAN_NOZZLE_LOCAL.z - 0.0001);
+  // Füllstandsfenster auf dem Etikett (Vorderseite, leicht seitlich)
+  const th = 1.0, wx = CAN_RADIUS * Math.sin(th), wz = CAN_RADIUS * Math.cos(th) + 0.0008;
+  const track = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.062, 0.0016), new THREE.MeshBasicMaterial({ color: 0x546e7a }));
+  track.position.set(wx, -0.006, wz); track.rotation.y = th;
+  const fill = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 1, 0.0022), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  fill.rotation.y = th;
+  g.add(body, shoulder, rim, bottom, cup, cap, pad, spout, hole, track, fill);
+  g.setCapColor = (c: string) => { capMat.color.set(c); };
   g.setFill = (f: number) => {
-    const h = Math.max(0.001, Math.min(1, f)) * 0.096;
+  const h = Math.max(0.001, Math.min(1, f)) * 0.058;
     fill.scale.y = h;
-    fill.position.y = -0.068 + h / 2;
+    fill.position.set(wx + Math.sin(th) * 0.0008, -0.035 + h / 2, wz + Math.cos(th) * 0.0008);
     fill.visible = f > 0.001;
   };
   g.setFill(1);
@@ -97,7 +154,7 @@ export class ShelfView {
     }
 
     for (const s of shelf.canSlots) {
-      const m = makeCanMesh(colorHex(s.colorId));
+      const m = makeCanMesh(colorHex(s.colorId), colorName(s.colorId));
       m.position.set(s.pos[0], s.pos[1], s.pos[2]);
       this.cans.set(s.id, m);
       this.group.add(m);

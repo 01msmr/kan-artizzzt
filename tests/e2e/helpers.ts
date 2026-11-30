@@ -46,6 +46,8 @@ export async function openSpike(env: Env, spike: string, opts: { environment?: s
   }, mode, { timeout: 30000 });
   await page.click(`#btns button:has-text("${mode}")`);
   await page.waitForFunction(() => !!(window as any).__kan.app.session, null, { timeout: 30000 });
+  // Tests zielen mit der Controller-Position: die Düse sitzt dort (Offset 0). Der echte Versatz (Trigger-Position) wird eigens getestet.
+  await page.evaluate(() => { const s = (window as any).__kan.spike; if (s && s.canNozzleOffset) s.canNozzleOffset = [0, 0, 0]; });
   return { page, errors };
 }
 
