@@ -2,18 +2,19 @@ import * as THREE from 'three';
 import type { App } from '../common/app';
 import { Stroke } from '../common/painter';
 import { computeSpray } from '../common/spray';
-import { CanState, capById } from '../core/cans';
+import { CanState, CAPS, capById } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
 import { ShakeDetector } from '../core/shaking';
 import { WallShelf, type CanSlot } from '../core/shelf';
 import { distance, type Vec3 } from '../core/vec';
 import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
-import { colorHex, colorName, makeCanMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
+import { colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import { M1Placement } from './m1-placement';
 
 type Side = 'left' | 'right';
 interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number }
+interface HeldCap { capId: string; mesh: THREE.Group; pos: THREE.Vector3; dwell: number }
 interface Falling { can: CanState; mesh: CanMesh; pos: THREE.Vector3; vel: THREE.Vector3; landed: number }
 
 const CONSUMPTION = [
@@ -25,6 +26,10 @@ const DESKTOP_DIST = 0.15;
 const DESKTOP_DWELL_FRAMES = 3;
 const GRAB_RADIUS_XR = 0.1;
 const GRAB_RADIUS_DESKTOP = 0.08;
+const GRAB_RADIUS_CAP = 0.06;
+const ATTACH_DIST = 0.035;     // Kopf näher als 3,5 cm an der Düse: aufstecken
+const ATTACH_DWELL = 0.1;      // ... und kurz dort halten (s)
+const NOZZLE_OFFSET = 0.082;   // Düsenspitze über dem Dosenmittelpunkt
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
@@ -36,11 +41,13 @@ const tup = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
  * Baut auf der Poster-Platzierung aus M1 auf.
  */
 export class M4Shelf extends M1Placement {
-  title = 'M4/M5 · Regal & Dosen';
+  title = 'M4–M6 · Regal, Dosen & Köpfe';
   help = [
     'Erst Poster aufhängen (Trigger A, Trigger B), dann erscheint das Regal rechts daneben',
     'Grip an einer Dose halten = Dose nehmen und halten, Grip loslassen: am Regal einrasten, im Eimer entsorgen, sonst fällt sie',
     'Trigger sprüht (Dose vorher schütteln!). Beide Hände können je eine Dose halten. B (rechts): Poster entfernen · A (rechts): Poster leeren',
+    'Köpfe: Dose in der einen Hand, Grip an einem Kopf auf dem unteren Brett mit der anderen, Kopf an die Düse halten = aufstecken',
+    'Schnellwechsel: Thumbstick links/rechts (Desktop: Q/E) wechselt den Kopf der gehaltenen Dose · Fan: Controller drehen dreht den Fächer',
     'Linke Hand: X = Verbrauch (realistisch / Spaß / Test 25x), Y = Knappheit (begrenzter Vorrat)',
   ];
 
@@ -51,6 +58,7 @@ export class M4Shelf extends M1Placement {
   view: ShelfView | null = null;
   held: Record<Side, Held | null> = { left: null, right: null };
   falling: Falling[] = [];
+  heldCap: Record<Side, HeldCap | null> = { left: null, right: null };
   binned = 0;
   /** Nur für Tests: feste Frame-Zeit für die Schüttel-Erkennung (Software-GL rendert nur ~10 fps, die Erkennung rechnet mit 72 Hz). */
   fixedShakeDt: number | null = null;
@@ -59,6 +67,8 @@ export class M4Shelf extends M1Placement {
 
   private strokes: Record<Side, Stroke | null> = { left: null, right: null };
   private hover: Record<Side, string | null> = { left: null, right: null };
+  private capHover: Record<Side, string | null> = { left: null, right: null };
+  private quickLatch: Record<Side, boolean> = { left: false, right: false };
   private lastReport2 = 0;
   private sceneRef!: THREE.Scene;
 
@@ -99,6 +109,7 @@ export class M4Shelf extends M1Placement {
       if (h) { h.mesh.removeFromParent(); this.held[side] = null; }
       this.strokes[side]?.end(); this.strokes[side] = null;
     }
+    for (const side of ['left', 'right'] as Side[]) { this.heldCap[side]?.mesh.removeFromParent(); this.heldCap[side] = null; }
     for (const f of this.falling) f.mesh.removeFromParent();
     this.falling = [];
     this.view?.dispose();
@@ -126,7 +137,7 @@ export class M4Shelf extends M1Placement {
     }
     this.updateFalling(dt);
 
-    view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x));
+    view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x), sides.map((s) => this.capHover[s]).filter((x): x is string => !!x));
     view.sync();
     this.report2(app);
   }
@@ -153,15 +164,75 @@ export class M4Shelf extends M1Placement {
     return best;
   }
 
+  private nearestCapSlot(pt: Vec3, radius: number) {
+    let best = null as WallShelf['capSlots'][number] | null, bd = radius;
+    for (const cs of this.shelf!.capSlots) {
+      const d = distance(pt, this.view!.toWorld(cs.pos));
+      if (d <= bd) { best = cs; bd = d; }
+    }
+    return best;
+  }
+
+  /** Eine Hand trägt einen Kopf: folgt der Hand, steckt sich an die Düse der Dose in der anderen Hand. */
+  private handleCap(app: App, side: Side, dt: number, hc: HeldCap): void {
+    const h = this.hand(app, side);
+    if (h.valid) hc.pos.set(h.gripPos.x, h.gripPos.y, h.gripPos.z);
+    hc.mesh.position.copy(hc.pos);
+    const other: Side = side === 'left' ? 'right' : 'left';
+    const oc = this.held[other];
+    let near = false;
+    if (oc) {
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(oc.mesh.quaternion);
+      near = hc.pos.distanceTo(oc.pos.clone().addScaledVector(up, NOZZLE_OFFSET)) <= ATTACH_DIST;
+    }
+    hc.mesh.scale.setScalar(near ? 1.3 : 1);
+    hc.dwell = near ? hc.dwell + dt : 0;
+    const released = !h.held('squeeze');
+    if (oc && near && (hc.dwell >= ATTACH_DWELL || released)) {
+      this.attachCap(app, oc, hc.capId);
+      app.input.pulse(h, 0.6, 40); app.input.pulse(this.hand(app, other), 0.6, 40);
+      hc.mesh.removeFromParent(); this.heldCap[side] = null;
+      return;
+    }
+    if (released) { hc.mesh.removeFromParent(); this.heldCap[side] = null; } // woanders losgelassen: zurück aufs Tablett
+  }
+
+  private attachCap(_app: App, held: Held, capId: string): void {
+    held.can.capId = capId;
+    held.mesh.setCapColor(capById(capId).hex);
+  }
+
+  private cycleCap(app: App, side: Side, dir: number): void {
+    const held = this.held[side]!;
+    const ids = CAPS.map((c) => c.id);
+    const next = ids[(ids.indexOf(held.can.capId) + dir + ids.length) % ids.length];
+    this.attachCap(app, held, next);
+    app.input.pulse(this.hand(app, side), 0.3, 25);
+  }
+
   private handle(app: App, side: Side, dt: number, poster: PlacedPoster): void {
     const h = this.hand(app, side);
     const xr = app.renderer.xr.isPresenting;
     const pt = this.interactionPoint(app, side);
     let held = this.held[side];
 
+    const hc = this.heldCap[side];
+    if (hc) { this.hover[side] = null; this.capHover[side] = null; this.handleCap(app, side, dt, hc); return; }
+
     if (!held) {
       const cand = pt ? this.nearestSlot(pt, xr ? GRAB_RADIUS_XR : GRAB_RADIUS_DESKTOP) : null;
+      const capCand = xr && pt && !cand ? this.nearestCapSlot(pt, GRAB_RADIUS_CAP) : null;
       this.hover[side] = cand?.id ?? null;
+      this.capHover[side] = capCand?.id ?? null;
+      if (capCand && h.pressed('squeeze')) {
+        const def = capById(capCand.capId);
+        const mesh = makeCapMesh(def.hex);
+        this.sceneRef.add(mesh);
+        this.heldCap[side] = { capId: def.id, mesh, pos: new THREE.Vector3(h.gripPos.x, h.gripPos.y, h.gripPos.z), dwell: 0 };
+        this.capHover[side] = null;
+        app.input.pulse(h, 0.4, 40);
+        return;
+      }
       if (cand && h.pressed('squeeze')) {
         const can = this.shelf!.takeCan(cand.id);
         if (can) {
@@ -198,6 +269,11 @@ export class M4Shelf extends M1Placement {
 
     // --- Loslassen ---
     if (!h.held('squeeze')) { this.release(app, side, pt); return; }
+
+    // --- Schnellwechsel des Kopfes (Thumbstick) ---
+    if (Math.abs(h.stickX) > 0.7) {
+      if (!this.quickLatch[side]) { this.quickLatch[side] = true; this.cycleCap(app, side, h.stickX > 0 ? 1 : -1); }
+    } else this.quickLatch[side] = false;
 
     // --- Sprühen ---
     this.spray(app, side, dt, poster, h);
@@ -259,7 +335,14 @@ export class M4Shelf extends M1Placement {
     poster.painter.setBrush(cap.soft, cap.grain);
     const st = (this.strokes[side] ??= new Stroke(poster.painter, new THREE.Color(), app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES));
     st.color.set(colorHex(held.can.colorId));
-    st.extend(hit.px.x, hit.px.y, Math.max(0.6, sp.radiusM * poster.pxPerM), sp.flow * factor);
+    // Fan: Hauptachse folgt dem Controller-Roll (x-Achse des Controllers, auf die Posterebene projiziert)
+    let angle = 0;
+    if (cap.rollSensitive && app.renderer.xr.isPresenting) {
+      const x = new THREE.Vector3(1, 0, 0).applyQuaternion(h.rayQuat);
+      const r = poster.rect;
+      angle = Math.atan2(x.x * r.up[0] + x.y * r.up[1] + x.z * r.up[2], x.x * r.right[0] + x.y * r.right[1] + x.z * r.right[2]);
+    }
+    st.extend(hit.px.x, hit.px.y, Math.max(0.6, sp.radiusM * poster.pxPerM), sp.flow * factor, angle, cap.ovalAspect);
     poster.painter.flush();     // zwischen den Händen flushen: Pinselparameter (Cap) gelten pro Draw
     poster.lock();
     app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30);
@@ -271,7 +354,7 @@ export class M4Shelf extends M1Placement {
     if (!h) return '-';
     const c = h.can;
     const mix = c.shaken < 0.2 ? ' · ungeschüttelt' : c.shaken < 0.7 ? ' · halb gemischt' : '';
-    return `${colorName(c.colorId)} ${(c.fraction * 100).toFixed(0)} % (${c.volumeMl.toFixed(0)} ml)${c.empty ? ' LEER' : ''}${mix}`;
+    return `${colorName(c.colorId)} · ${capById(c.capId).name} · ${(c.fraction * 100).toFixed(0)} % (${c.volumeMl.toFixed(0)} ml)${c.empty ? ' LEER' : ''}${mix}`;
   }
 
   private report2(app: App): void {

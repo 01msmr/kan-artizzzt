@@ -4,7 +4,7 @@ import * as painter from './common/painter';
 const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<Spike> }> = {
   m1: { title: 'M1 · Poster-Platzierung', desc: 'Zwei-Punkt-Platzierung an virtueller oder echter Wand, Klebestreifen, Eck-Griffe, Sprühen.',
         load: async () => new (await import('./spikes/m1-placement')).M1Placement() },
-  m4: { title: 'M4/M5 · Regal & Dosen', desc: 'Wandregal neben dem Poster, Dosen greifen und schütteln, Füllstand, leere Dosen, Eimer.',
+  m4: { title: 'M4–M6 · Regal, Dosen & Köpfe', desc: 'Wandregal neben dem Poster, Dosen greifen und schütteln, Füllstand, leere Dosen, Eimer, Sprühköpfe aufstecken (Fan dreht mit dem Controller).',
         load: async () => new (await import('./spikes/m4-shelf')).M4Shelf() },
   s1: { title: 'S1 · Wand-Erkennung', desc: 'Plane Detection / hit-test auf der Quest 3: Stabilität der Wandebene.',
         load: async () => new (await import('./spikes/s1-planes')).S1Planes() },

@@ -8,6 +8,7 @@ export class Hand {
   dir = new THREE.Vector3(0, 0, -1);        // Richtung des Zielstrahls
   gripPos = new THREE.Vector3();
   gripQuat = new THREE.Quaternion();
+  rayQuat = new THREE.Quaternion();         // Orientierung des Zielstrahls (Roll um die Strahlachse)
   trigger = 0;                              // analog 0..1
   squeeze = 0;
   a = false;                                // A (rechts) bzw. X (links)
@@ -49,6 +50,7 @@ export class Input {
   private ray = new THREE.Raycaster();
   private tmpDir = new THREE.Vector3();
   private tmpScale = new THREE.Vector3();
+  private tmpPos = new THREE.Vector3();
 
   constructor(private renderer: THREE.WebGLRenderer, private camera: THREE.Camera, scene: THREE.Scene) {
     for (let i = 0; i < 2; i++) {
@@ -97,6 +99,7 @@ export class Input {
     h.a = this.keys.has('a');
     h.b = this.keys.has('b');
     h.squeeze = this.keys.has('g') ? 1 : 0;
+    h.stickX = this.keys.has('e') ? 1 : this.keys.has('q') ? -1 : 0; // Q/E = Thumbstick links/rechts (Kopfwechsel)
   }
 
   private updateXR(): void {
@@ -114,6 +117,7 @@ export class Input {
       h.origin.setFromMatrixPosition(c.matrixWorld);
       h.dir.set(0, 0, -1).transformDirection(c.matrixWorld);
       g.matrixWorld.decompose(h.gripPos, h.gripQuat, this.tmpScale);
+      c.matrixWorld.decompose(this.tmpPos, h.rayQuat, this.tmpScale);
       const gp = src.gamepad;
       if (gp) {
         h.trigger = gp.buttons[0]?.value ?? 0;

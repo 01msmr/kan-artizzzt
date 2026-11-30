@@ -83,7 +83,7 @@ Stimmt die Größe mit einem Maßband (Poster 1 m breit = 1 m)? Wie verhält sic
 **Automatisch getestet** (`tests/e2e/m1.test.ts`, `src/walls/planes.test.ts`, `src/core/*`): Lage/Größe exakt, abgelehnte Flächen, Eck-Griffe,
 Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des simulierten Wohnzimmers (Ecken in der Wandebene ±2 mm).
 
-## M4/M5 – Wandregal und Dosen (`#m4`)
+## M4–M6 – Wandregal, Dosen und Köpfe (`#m4`)
 **Frage:** Fühlt sich Dosen-Greifen, -Wechseln und -Leersprühen am Wandregal richtig an?
 **Ablauf:** AR starten, Poster wie in M1 aufhängen, dann erscheint rechts daneben das Wandregal (12 Dosen, Eimer darunter).
 - **Grip halten** an einer Dose = nehmen und halten. Die Farbe ist die der Dose, es gibt keine andere Farbwahl.
@@ -91,10 +91,14 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
 - **Trigger** sprüht, der Füllstand sinkt (Fenster an der Dose und Anzeige im Panel). Die Dose **schütteln** (Controller schnell auf und ab), sonst spuckt sie und deckt schwächer.
 - **Beide Hände** können je eine Dose halten, Sprühen geht pro Hand.
 - **Linke Hand:** X = Verbrauch (realistisch 1x / Spaß 0,5x / **Test 25x**: Dose in ca. 30 s leer), Y = Knappheit (begrenzter Vorrat statt Nachschub).
+- **Köpfe (M6):** Auf dem untersten Brett liegen fünf Köpfe (Skinny, Standard, Fat, Fan, Soft). Dose in der einen Hand halten, mit der anderen Hand **Grip an einem Kopf**,
+  den Kopf **an die Düse der Dose halten** (unter 3,5 cm, kurz verharren) = aufgesteckt, Haptik in beiden Händen. Woanders losgelassen verschwindet der Kopf zurück aufs Tablett.
+  **Schnellwechsel:** Thumbstick links/rechts an der Hand mit der Dose schaltet durch die Köpfe (Desktop: Q/E).
+  **Fan:** malt einen länglichen Fleck (3:1), dessen Richtung dem **Controller-Roll** folgt (Controller um die Strahlachse drehen).
 - **Rechts B:** Poster samt Regal entfernen, **A:** Poster leeren.
 **Prüfen (echte Quest):** Greift man auf Anhieb (Greifradius 10 cm)? Stimmt die Höhe des Regals (obere Reihe ca. 1,45 m)? Wird Schütteln zuverlässig erkannt und nicht
-beim normalen Bewegen ausgelöst? Ist die Ausrichtung der Dose in der Hand natürlich (Düse an der Strahlspitze)? Leert sich die Dose spürbar (400 ml, Standard-Kopf ca. 12 min)?
-**Automatisch getestet** (`tests/e2e/m4.test.ts`, `src/core/{cans,shelf,shaking}.test.ts`): Regalgeometrie, Greifen/Einrasten, Farbe und Verbrauch beim Sprühen,
+beim normalen Bewegen ausgelöst? Ist die Ausrichtung der Dose in der Hand natürlich (Düse an der Strahlspitze)? Leert sich die Dose spürbar (400 ml, Standard-Kopf ca. 12 min)? Lassen sich Köpfe angenehm aufstecken (3,5 cm Radius) und ist der Fan-Fächer beim Drehen gut lesbar?
+**Automatisch getestet** (`tests/e2e/m4.test.ts`, `m6.test.ts`, `painter.test.ts`, `src/core/{cans,shelf,shaking}.test.ts`): Köpfe aufstecken, Schnellwechsel, Fan-Ellipse 3:1 mit Roll, Fan-Verbindungen im Painter, Regalgeometrie, Greifen/Einrasten, Farbe und Verbrauch beim Sprühen,
 leere Dose malt nicht und geht in den Eimer, Fallen und Rückkehr, beide Hände, Schütteln im Frame-Loop, Knappheit.
 
 ## Ergebnisse (bitte nach jedem Lauf ausfüllen)
@@ -106,7 +110,7 @@ leere Dose malt nicht und geht in den Eimer, Fallen und Rückkehr, beide Hände,
 | S3 | | | | |
 | S4 | | | | |
 | M1 | | | | |
-| M4/M5 | | | | |
+| M4–M6 | | | | |
 
 ## Bekannte Grenzen des Spike-Codes
 - Nur am Desktop getestet (Headless-Chromium, Software-GL). Alle XR-spezifischen Pfade (Controllerpose, Plane Detection, Anchors,

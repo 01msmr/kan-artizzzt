@@ -11,6 +11,8 @@ export interface CapDef {
   grain: number;
   ovalAspect: number;
   rollSensitive: boolean;
+  /** Farbe des Kopfes (Darstellung). */
+  hex: string;
 }
 
 export const CAPS: readonly CapDef[] = capsJson as CapDef[];
