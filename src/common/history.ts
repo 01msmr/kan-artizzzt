@@ -8,8 +8,8 @@ const MAX_BYTES_DEFAULT = 96 * 1024 * 1024;
 
 /** Fläche, auf die ein Eintrag wirkt: Farbe oder Vorzeichnung (liegt darunter). */
 export type Surface = 'paint' | 'sketch';
-interface LayerEntry { id: number; group: number; kind: 'layer'; surface: Surface; rt: THREE.WebGLRenderTarget; x: number; y: number; w: number; h: number }
-interface ClearEntry { id: number; group: number; kind: 'clear'; surface: Surface }
+interface LayerEntry { id: number; group: number; seq: number; kind: 'layer'; surface: Surface; rt: THREE.WebGLRenderTarget; x: number; y: number; w: number; h: number }
+interface ClearEntry { id: number; group: number; seq: number; kind: 'clear'; surface: Surface }
 type Entry = LayerEntry | ClearEntry;
 
 interface Open {
@@ -41,6 +41,8 @@ export class PaintHistory {
   private redoStack: Entry[][] = [];
   private open = new Map<number, Open>();
   private nextId = 1;
+  /** Abschlussreihenfolge aller Einträge: Die Zeichenreihenfolge folgt ihr, auch wenn eine Gruppe zurückgenommen und wiederholt wird. */
+  private nextSeq = 1;
   private checkpoints = new Map<Surface, THREE.WebGLRenderTarget>();
   private painters = new Map<Surface, SegmentPainter>();
 
@@ -107,18 +109,18 @@ export class PaintHistory {
       if (o.data.length === 0) return;
       rt = this.renderCompact(p, new Float32Array(o.data), x0, y0, w, h);
     }
-    this.push({ id, group: o.group, kind: 'layer', surface: o.surface, rt, x: x0, y: y0, w, h });
+    this.push({ id, group: o.group, seq: this.nextSeq++, kind: 'layer', surface: o.surface, rt, x: x0, y: y0, w, h });
   }
 
   /** Poster leeren als rückgängig zu machender Eintrag. */
   addClear(): void {
     const id = this.nextId++;
-    this.push({ id, group: id, kind: 'clear', surface: 'paint' });
+    this.push({ id, group: id, seq: this.nextSeq++, kind: 'clear', surface: 'paint' });
   }
 
   undo(): boolean {
     if (this.entries.length === 0) return false;
-    const g = this.entries[this.entries.length - 1].group;
+    const g = this.entries[this.entries.length - 1].group;       // Einträge sind nach Abschluss geordnet: der letzte ist der jüngste
     const unit = this.entries.filter((e) => e.group === g);
     this.redoStack.push(unit);
     this.entries = this.entries.filter((e) => e.group !== g);
@@ -131,8 +133,11 @@ export class PaintHistory {
     const unit = this.redoStack.pop();
     if (!unit) return false;
     this.flushAll();
+    const newest = this.entries.length ? this.entries[this.entries.length - 1].seq : 0;
     this.entries.push(...unit);
-    this.compose(unit);
+    this.entries.sort((a, b) => a.seq - b.seq);
+    if (unit[0].seq > newest) this.compose(unit);                // kam nach allem Vorhandenen: einfach auflegen
+    else for (const sf of new Set(unit.map((e) => e.surface))) this.rebuild(sf);   // gehört dazwischen (z. B. ein später Drip): von unten neu stapeln
     this.evict();
     return true;
   }
@@ -160,12 +165,21 @@ export class PaintHistory {
     this.evict();
   }
 
-  /** Zu viele Gruppen oder zu viel Speicher: die ältesten in den Checkpoint einbrennen. */
+  /**
+   * Zu viele Gruppen oder zu viel Speicher: die ältesten in den Checkpoint einbrennen. Der Checkpoint ist die Grundlage der Zeitleiste und
+   * kann nur ein *zeitlicher Anfang* sein: Eingebrannt wird der kürzeste Anfang, der die älteste Gruppe vollständig enthält (ein später Drip
+   * kann dafür weitere Einträge dazwischen mitnehmen), sonst läge er im Checkpoint unter Strichen, die live darunter lagen.
+   */
   private evict(): void {
     while (this.groupCount > this.maxGroups || (this.groupCount > 1 && this.layerBytes > this.maxBytes)) {
-      const g = this.entries[0].group;
-      const old = this.entries.filter((e) => e.group === g);
-      this.entries = this.entries.filter((e) => e.group !== g);
+      const last = new Map<number, number>();                      // Gruppe → Index ihres letzten Eintrags
+      this.entries.forEach((e, i) => last.set(e.group, i));
+      const cut = last.get(this.entries[0].group)!;                // älteste Gruppe vollständig im Anfang
+      let end = cut;
+      for (let i = 0; i <= end; i++) end = Math.max(end, last.get(this.entries[i].group)!);   // dessen Gruppen ebenfalls vollständig
+      if (end >= this.entries.length - 1) break;                                           // würde die ganze Zeitleiste verschlucken (später Drip der ältesten Gruppe): später erneut
+      const old = this.entries.slice(0, end + 1);
+      this.entries = this.entries.slice(end + 1);
       this.flushAll();
       for (const e of old) {
         let cp = this.checkpoints.get(e.surface);
@@ -201,7 +215,7 @@ export class PaintHistory {
     const prevBrush = p.brush, prevAuto = p.autoTarget, prevLayer = p.layerTarget;
     p.layerTarget = null;
     p.autoTarget = rt;
-    p.setViewSize(w, h);
+    p.setViewSize(w, h, x0, y0);                  // Körnung hängt an der Canvas-Position, nicht an der Lage in der kompakten Ebene
     let soft = NaN, grain = NaN;
     const color = { r: 0, g: 0, b: 0 } as unknown as THREE.Color;
     for (let i = 0; i + STRIDE <= d.length; i += STRIDE) {
@@ -218,7 +232,7 @@ export class PaintHistory {
       });
     }
     p.flush(rt);
-    p.setViewSize(p.width, p.height);
+    p.setViewSize(p.width, p.height, 0, 0);
     p.autoTarget = prevAuto; p.layerTarget = prevLayer;
     p.setBrush(prevBrush.soft, prevBrush.grain);
     return rt;

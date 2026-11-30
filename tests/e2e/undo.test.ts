@@ -258,6 +258,30 @@ describe('Undo mit Ebenen', () => {
     for (const [name, ok] of r.steps) expect(ok, name).toBe(true);
   });
 
+  it('Zeitliche Reihenfolge: ein später Drip liegt nach Zurück und Wiederholen weiter ÜBER dem Strich, der dazwischen gemalt wurde', async () => {
+    const r = await scenario<any>(`
+      const { mk, snap, eq } = ctx; const m = mk(24, 5);
+      // Strich 1 verweilt: Farbe sammelt sich, läuft später (Drip) nach unten. Dazwischen malt Strich 2 quer darüber.
+      for (let f = 0; f < 108; f++) { m.session.extend('r', { x: 300, y: 300, r: 6, flow: 0.33, color: 0xe53935, brush: { soft: 0.5, grain: 0 }, dripFactor: 1 }); m.session.update(1 / 72); }
+      m.session.end('r'); m.session.update(1 / 72);
+      for (let f = 0; f < 20; f++) m.session.update(1 / 72);
+      for (let i = 0; i <= 12; i++) { m.session.extend('l', { x: 250 + i * 8, y: 275, r: 9, flow: 1, color: 0x1e88e5, brush: { soft: 0.1, grain: 0 }, dripFactor: 0 }); m.session.update(1 / 72); }
+      m.session.end('l'); m.session.update(1 / 72);
+      for (let f = 0; f < 72 * 5; f++) m.session.update(1 / 72);            // der Drip läuft jetzt über das Blau
+      const live = snap(m);
+      const at = (b, x, y) => { const i = (y * 512 + x) * 4; return [b[i], b[i + 1], b[i + 2], b[i + 3]]; };
+      // Es muss Stellen geben, an denen das Rot (Drip) über dem Blau liegt: dort ist die Farbe rötlich statt rein blau
+      let overlap = 0; for (let y = 268; y <= 282; y++) for (let x = 285; x <= 315; x++) { const p = at(live, x, y); if (p[3] > 200 && p[0] > 40) overlap++; }     // Blau hat r ≈ 3: rote Anteile = Drip darüber
+      const h = m.session.history;
+      // zuerst den ältesten Strich samt Drip zurücknehmen und wiederholen
+      m.session.undo(); m.session.undo();        // Strich 2 und dann Strich 1 (mit Drip)
+      m.session.redo(); m.session.redo();
+      return { overlap, same: eq(snap(m), live), groups: h.groupCount };
+    `);
+    expect(r.overlap).toBeGreaterThan(0);            // Voraussetzung: der Drip überdeckt das Blau tatsächlich
+    expect(r.same).toBe(true);                       // nach Zurück/Wiederholen identisch (bis auf Rundung)
+  });
+
   it('Reihenfolge der Ebenen bleibt, auch wenn ein früherer Strich (samt Drips) zurückgenommen und wiederholt wird', async () => {
     const r = await scenario<any>(`
       const { mk, snap, eq, blank } = ctx; const m = mk(24, 5);

@@ -33,6 +33,7 @@ const FRAG = /* glsl */ `
 precision highp float;
 uniform float uSoft;
 uniform float uGrain;
+uniform vec2 uOrigin;   // Versatz der Zeichenfläche im Canvas (kompakte Ebenen): Körnung bleibt an der Canvas-Position
 flat varying vec4 vSeg;
 flat varying vec4 vRad;
 flat varying vec3 vCol;
@@ -101,7 +102,7 @@ void main() {
     float prof = 1.0 - smoothstep(beta - we, beta, theta);
     if (prof <= 0.0) discard;
     float dens = prof * (h / dist) * (dAxis / dist) * (dAxis / dist);
-    float n = hash(floor(px) + vRad.w * 37.0);
+    float n = hash(floor(px + uOrigin) + vRad.w * 37.0);
     float grain = mix(1.0, smoothstep(0.15, 0.85, n), uGrain);
     alpha = clamp(dens * vRad.z * grain, 0.0, 1.0);
   } else {
@@ -110,7 +111,7 @@ void main() {
     float w = max(1.0, r * uSoft);
     float core = 1.0 - smoothstep(r - w, r, d);
     if (core <= 0.0) discard;
-    float n = hash(floor(px) + vRad.w * 37.0);
+    float n = hash(floor(px + uOrigin) + vRad.w * 37.0);
     float grain = mix(1.0, smoothstep(0.15, 0.85, n), uGrain);
     alpha = clamp(core * vRad.z * grain, 0.0, 1.0);
   }
@@ -235,7 +236,7 @@ export class SegmentPainter {
 
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
-      uniforms: { uSize: { value: new THREE.Vector2(width, height) }, uSoft: { value: 0.5 }, uGrain: { value: 0.5 } },
+      uniforms: { uSize: { value: new THREE.Vector2(width, height) }, uSoft: { value: 0.5 }, uGrain: { value: 0.5 }, uOrigin: { value: new THREE.Vector2(0, 0) } },
       transparent: true, depthTest: false, depthWrite: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
       blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -497,8 +498,9 @@ export class SegmentPainter {
   }
 
   /** Zeichenfläche für ein anderes Ziel umstellen (kompakte Ebene beim Nachzeichnen von Drips). */
-  setViewSize(w: number, h: number): void {
+  setViewSize(w: number, h: number, ox = 0, oy = 0): void {
     this.material.uniforms.uSize.value.set(w, h);
+    this.material.uniforms.uOrigin.value.set(ox, oy);
     this.dropMat.uniforms.uSize.value.set(w, h);
   }
 
