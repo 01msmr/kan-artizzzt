@@ -23,6 +23,15 @@ const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<
         load: async () => new (await import('./spikes/s4-anchors')).S4Anchors() },
 };
 
+/** Letzter gemergter PR und Build-Zeit (nur im Vite-Build gesetzt). */
+function buildInfo(): string {
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const pr = typeof __LAST_PR__ === 'string' ? __LAST_PR__ : '', t = typeof __BUILD_TIME__ === 'string' ? __BUILD_TIME__ : '';
+  const num = /^#(\d+)/.exec(pr)?.[1];
+  const link = num ? `<a href="https://github.com/01msmr/kan-artizzzt/pull/${num}" style="color:#7cf">${esc(pr)}</a>` : esc(pr || 'unbekannt');
+  return `Letzter PR: ${link}${t ? ` · Build ${new Date(t).toLocaleString('de-DE')}` : ''}`;
+}
+
 addEventListener('hashchange', () => location.reload());
 const id = hashRoute();
 const ui = document.getElementById('ui')!;
@@ -40,6 +49,7 @@ if (id === 'gallery') {
     <p>WebXR-Machbarkeit auf der Quest (siehe docs/SPIKES.md).</p>
     <ul>${Object.entries(SPIKES).map(([k, s]) => `<li><a href="#${k}"><b>${s.title}</b></a><br>${s.desc}</li>`).join('')}</ul>
     <p><a href="#gallery" style="color:#7cf"><b>Galerie</b></a> <span id="gcount" style="opacity:.7"></span><br>Gespeicherte Poster ansehen, als PNG herunterladen, weitermalen.</p>
+    <p style="opacity:.7">${buildInfo()}</p>
     <p style="opacity:.7">WebXR: ${navigator.xr ? 'verfügbar' : 'NICHT verfügbar (kein Secure Context?)'}</p></div>`;
   ui.style.maxWidth = 'none';
 }
