@@ -106,17 +106,26 @@ describe('PNG und Speicher', () => {
   });
 });
 
+/** Wartet auf N Animationsframes (unabhängig von der Bildrate des Runners, anders als feste Zeitspannen). */
+const rafs = (page: Page, n = 3) => page.evaluate((count) => new Promise<void>((res) => { let i = 0; const f = () => { if (++i >= count) res(); else requestAnimationFrame(f); }; requestAnimationFrame(f); }), n);
+const click = async (page: Page, x: number, y: number) => { await page.mouse.move(x, y); await rafs(page, 3); await page.mouse.down(); await rafs(page, 4); await page.mouse.up(); await rafs(page, 4); };
+const drag = async (page: Page, pts: [number, number][]) => {
+  await page.mouse.move(...pts[0]); await rafs(page, 3); await page.mouse.down(); await rafs(page, 3);
+  for (const p of pts.slice(1)) { await page.mouse.move(...p); await rafs(page, 2); }
+  await page.mouse.up(); await rafs(page, 3);
+};
+const hold = async (page: Page, key: string) => { await page.keyboard.down(key); await rafs(page, 4); await page.keyboard.up(key); await rafs(page, 2); };
+
 /** Poster am Desktop mit der Maus aufhängen und bemalen (Spike #m1, virtueller Raum). */
 async function placeAndPaint(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1000, height: 700 });
-  await page.waitForTimeout(600);
-  await page.mouse.move(120, 400); await page.waitForTimeout(100);
-  await page.mouse.down(); await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(100);
-  await page.mouse.move(430, 600); await page.waitForTimeout(150);
-  await page.mouse.down(); await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(600);
-  await page.mouse.move(200, 450); await page.mouse.down();
-  for (let i = 0; i < 25; i++) { await page.mouse.move(200 + i * 8, 450 + Math.sin(i / 3) * 30); await page.waitForTimeout(16); }
-  await page.mouse.up(); await page.waitForTimeout(200);
+  await rafs(page, 5);
+  await page.mouse.move(120, 400); await rafs(page, 3);
+  await click(page, 120, 400);
+  await page.mouse.move(430, 600); await rafs(page, 3);
+  await click(page, 430, 600);
+  await rafs(page, 6);
+  await drag(page, Array.from({ length: 25 }, (_, i) => [200 + i * 8, 450 + Math.sin(i / 3) * 30] as [number, number]));
 }
 const snapshot = (page: Page) => page.evaluate(() => {
   const k = (window as any).__kan; const p = k.spike.poster; if (!p) return null;
@@ -131,8 +140,8 @@ describe('Poster speichern und wiederherstellen (virtueller Raum)', () => {
     await placeAndPaint(page);
     const before = (await snapshot(page))!;
     expect(before.n).toBeGreaterThan(500);
-    await page.keyboard.down('k'); await page.waitForTimeout(150); await page.keyboard.up('k');
-    await page.waitForFunction(() => document.getElementById('hudlog')?.textContent?.includes('Gespeichert'), null, { timeout: 15000 });
+    await hold(page, 'k');
+    await page.waitForFunction(() => document.getElementById('hudlog')?.textContent?.includes('Gespeichert'), null, { timeout: 30000 });
 
     // Neustart der Seite mit einem anderen Spike (M4): stellt dasselbe Poster wieder her
     await page.goto(env.url + '/#m4?restore=' + before.id);
@@ -153,24 +162,23 @@ describe('Poster speichern und wiederherstellen (virtueller Raum)', () => {
   it('Entfernen eines bemalten Posters speichert automatisch, ein leeres wird nicht gespeichert', async () => {
     const { page } = await openDesktop(env, 'm1');
     await page.setViewportSize({ width: 1000, height: 700 });
-    await page.waitForTimeout(600);
-    await page.mouse.move(120, 400); await page.mouse.down(); await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(100);
-    await page.mouse.move(430, 600); await page.waitForTimeout(150); await page.mouse.down(); await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(500);
+    await rafs(page, 5);
     const count = () => page.evaluate(async () => { const s = await (window as any).__kan.store.PosterStore.open(); const n = await s.count(); s.close(); return n as number; });
-    // leer entfernen (Grip = Taste G, Mauszeiger weg von den Ecken)
-    await page.mouse.move(280, 500); await page.waitForTimeout(100);
-    await page.keyboard.down('g'); await page.waitForTimeout(150); await page.keyboard.up('g'); await page.waitForTimeout(400);
-    expect(await page.evaluate(() => !!(window as any).__kan.spike.poster)).toBe(false);
+    const hang = async () => { await click(page, 120, 400); await page.mouse.move(430, 600); await rafs(page, 3); await click(page, 430, 600); await rafs(page, 6); };
+    // leer aufhängen und entfernen (Grip = Taste G, Zeiger weg von den Ecken)
+    await hang();
+    expect(await page.evaluate(() => !!(window as any).__kan.spike.poster)).toBe(true);
+    await page.mouse.move(280, 500); await rafs(page, 3);
+    await hold(page, 'g');
+    await page.waitForFunction(() => !(window as any).__kan.spike.poster, null, { timeout: 15000 });
+    await rafs(page, 6);
     expect(await count()).toBe(0);
     // neu aufhängen, bemalen, entfernen
-    await page.mouse.move(120, 400); await page.mouse.down(); await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(100);
-    await page.mouse.move(430, 600); await page.waitForTimeout(150); await page.mouse.down(); await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(500);
-    await page.mouse.move(200, 450); await page.mouse.down();
-    for (let i = 0; i < 20; i++) { await page.mouse.move(200 + i * 8, 450); await page.waitForTimeout(16); }
-    await page.mouse.up(); await page.waitForTimeout(200);
-    await page.mouse.move(280, 520); await page.waitForTimeout(100);
-    await page.keyboard.down('g'); await page.waitForTimeout(150); await page.keyboard.up('g');
-    await page.waitForFunction(() => document.getElementById('hudlog')?.textContent?.includes('Gespeichert (beim Entfernen)'), null, { timeout: 15000 });
+    await hang();
+    await drag(page, Array.from({ length: 20 }, (_, i) => [200 + i * 8, 450] as [number, number]));
+    await page.mouse.move(280, 520); await rafs(page, 3);
+    await hold(page, 'g');
+    await page.waitForFunction(() => document.getElementById('hudlog')?.textContent?.includes('Gespeichert (beim Entfernen)'), null, { timeout: 30000 });
     expect(await count()).toBe(1);
   });
 
