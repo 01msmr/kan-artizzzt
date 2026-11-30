@@ -97,7 +97,7 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
   **Fan:** malt einen länglichen Fleck (3:1), dessen Richtung dem **Controller-Roll** folgt (Controller um die Strahlachse drehen).
 - **Dose neigen (Kegel-Pinsel):** Hältst du die Dose schräg zur Wand, wird der Fleck zur schrägen Schnittebene des Sprühkegels: Der Rand auf der Seite, die der Düse näher ist, wird **scharf**, die abgewandte Seite weich, breit und dünner. Senkrecht ist der Fleck rund. Gilt für Skinny, Standard, Fat, Soft; der Fan-Kopf (Controller-Roll) folgt als Sonderfall. Am Desktop immer senkrecht.
 - **Rechts B:** Poster samt Regal entfernen.
-- **Undo/Redo (M7a):** **A** = rückgängig (Strich samt seinen Drips), **Stick-Klick rechts** = wiederholen. „Poster leeren" gibt es nicht mehr (D24): Poster abziehen und zerknüllen.
+- **Undo/Redo (M7a, Ebenen, D27):** **A** = rückgängig (Strich samt seinen Drips), **Stick-Klick rechts** = wiederholen. Es wird nichts neu gezeichnet, nur Ebenen aufgelegt: sofort auch nach langem Sprühen. „Poster leeren" gibt es nicht mehr (D24): Poster abziehen und zerknüllen.
   Während des Sprühens ist Undo gesperrt. Desktop: A, R (wiederholen).
 - **Drips (M7a):** Zu viel Farbe an einer Stelle (zu nah, zu langsam, zu lange; dicke Köpfe eher als dünne) läuft als Tropfen nach unten.
   Fat/Fan laufen leicht, Standard/Soft seltener, Skinny kaum. Werte: `dripFactor` je Kopf in `src/data/caps.json`, Schwelle/Trocknung in `src/common/drips.ts`.
@@ -123,7 +123,7 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
 - Runde Köpfe sprühen jetzt echte Tröpfchen (D26): Der Rand franst zu Sprenkeln aus, vereinzelte grobe Spritzer, langsame Striche werden dichter, schnelle dünner, aus der Ferne wird es zu Nebel.
   Fan-Köpfe nutzen vorerst noch das alte Dichtemodell.
 - **Messen auf dem Quest (M4-Log, Zeile „Tröpfchen"):** Tröpfchen je Frame, CPU-Zeit fürs Erzeugen (ms) und GPU-Zeit. Erwartung laut Desktop-Messung: Standard 10 cm ≈ 250 Tröpfchen/0,08 ms, Fat aus 30 cm bis zur Grenze 2.500 Tröpfchen.
-  Zielwerte: CPU < 3 ms pro Hand, GPU < 1 ms. Zu prüfen: Ruckeln beim **Rückgängig/Wiederholen** nach langem Sprühen (alle Tröpfchen werden neu erzeugt). Ist es spürbar: Obergrenze senken, Wiederholen auf mehrere Frames verteilen oder die Tröpfchen im Shader erzeugen.
+  Zielwerte: CPU < 3 ms pro Hand, GPU < 1 ms. Rückgängig/Wiederholen erzeugt keine Tröpfchen mehr (Ebenen, D27). Zu prüfen: Speicher (Ebenen) und ob Rückgängig nach langem Sprühen sofort reagiert.
 - Aussehen prüfen: Körnung auf kurze Distanz, ob Sprühnebel realistisch wirkt, Spritzer zu viele/zu wenige (`DEFAULT_DROPLETS` in `src/common/droplets.ts`: Median, Streuung, Spritzer-Anteil).
 
 ## Marker-Wand, Mappe und Poster abziehen (M4, XR)

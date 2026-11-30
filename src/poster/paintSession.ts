@@ -21,7 +21,7 @@ export interface ExtendOpts {
   dwellFrames?: number;
 }
 
-interface Active { stroke: Stroke; id: number; brush: Brush; colorHex: number }
+interface Active { stroke: Stroke; id: number; brush: Brush; colorHex: number; layer: THREE.WebGLRenderTarget | null }
 
 /**
  * Alles rund ums Malen auf einem Poster: Striche je Hand, Strichprotokoll (Undo/Redo/Leeren) und Drips.
@@ -34,6 +34,8 @@ export class PaintSession {
   private dripStrokes = new Map<number, Active>();
   private brush: Brush = { soft: -1, grain: -1 };
   private cellArea: number;
+  /** Zwischenebenen in Canvas-Größe für laufende Hand-Striche (höchstens eine je Hand, wird wiederverwendet). */
+  private pool: THREE.WebGLRenderTarget[] = [];
 
   constructor(readonly painter: SegmentPainter, readonly pxPerM: number, opts: { seed?: number; maxUndoGroups?: number; threshold?: number; dryPerSec?: number } = {}) {
     this.history = new PaintHistory(painter, opts.maxUndoGroups ?? 24);
@@ -57,10 +59,16 @@ export class PaintSession {
     this.brush = { soft: b.soft, grain: b.grain };
   }
 
-  private emitter(id: number, brush: Brush): (s: Segment) => void {
+  private acquire(): THREE.WebGLRenderTarget { return this.pool.pop() ?? this.painter.createLayerTarget(this.painter.width, this.painter.height); }
+  private release = (rt: THREE.WebGLRenderTarget): void => { this.pool.push(rt); };
+
+  /** `layer`: Zwischenebene des Strichs (Hand-Strich) oder null (Drips). */
+  private emitter(id: number, brush: Brush, layer: THREE.WebGLRenderTarget | null): (s: Segment) => void {
     return (s) => {
+      this.painter.layerTarget = layer;
       this.useBrush(brush);
       this.painter.add(s);
+      this.painter.layerTarget = null;
       this.history.record(id, s, brush.soft, brush.grain);
     };
   }
@@ -70,15 +78,16 @@ export class PaintSession {
     let a = this.strokes.get(key);
     const hex = this.toHex(o.color);
     if (!a) {
-      const id = this.history.begin();
-      a = { stroke: new Stroke(this.painter, new THREE.Color(hex), o.dwellFrames ?? 0, this.emitter(id, o.brush)), id, brush: o.brush, colorHex: hex };
+      const layer = this.acquire();
+      const id = this.history.begin(undefined, layer, this.release);
+      a = { stroke: new Stroke(this.painter, new THREE.Color(hex), o.dwellFrames ?? 0, this.emitter(id, o.brush, layer)), id, brush: o.brush, colorHex: hex, layer };
       this.strokes.set(key, a);
     }
     a.brush = o.brush;
     a.stroke.color.setHex(hex);
     a.colorHex = hex;
     // Pinsel und Emitter: der Emitter hat den Pinsel beim Anlegen gebunden. Bei Wechsel mitten im Strich neu verdrahten.
-    a.stroke.emit = this.emitter(a.id, o.brush);
+    a.stroke.emit = this.emitter(a.id, o.brush, a.layer);
     a.stroke.extend(o.x, o.y, o.r, o.flow, o.angle ?? 0, o.aspect ?? 1, o.cone);
     const area = Math.min(1, (Math.PI * o.r * o.r) / this.cellArea);
     this.drips.deposit(o.x, o.y, o.flow * area, o.dripFactor ?? 0, hex, a.id);
@@ -89,7 +98,7 @@ export class PaintSession {
     const a = this.strokes.get(key);
     if (!a) return;
     this.strokes.delete(key);
-    a.stroke.emit = this.emitter(a.id, a.brush);
+    a.stroke.emit = this.emitter(a.id, a.brush, a.layer);
     a.stroke.end();
     this.history.commit(a.id);
   }
@@ -101,7 +110,7 @@ export class PaintSession {
       const brush: Brush = { soft: 0.3, grain: 0.15 };
       if (!d) {
         const id = this.history.begin(s.group);
-        d = { stroke: new Stroke(this.painter, new THREE.Color(s.color), 0, this.emitter(id, brush)), id, brush, colorHex: s.color };
+        d = { stroke: new Stroke(this.painter, new THREE.Color(s.color), 0, this.emitter(id, brush, null)), id, brush, colorHex: s.color, layer: null };
         this.dripStrokes.set(s.id, d);
         d.stroke.extend(s.x0, s.y0, s.r0, s.flow);
       }
@@ -141,6 +150,8 @@ export class PaintSession {
 
   dispose(): void {
     this.history.dispose();
+    for (const rt of this.pool) rt.dispose();
+    this.pool = [];
     this.painter.dispose();
   }
 }

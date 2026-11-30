@@ -190,6 +190,10 @@ export class SegmentPainter {
   private dropScene = new THREE.Scene();
   private dropA: THREE.InstancedBufferAttribute; private dropC: THREE.InstancedBufferAttribute;
   private lastKind: 'seg' | 'drop' | null = null;
+  /** Strich-Ebene: Alles, was hinzugefügt wird, wird zusätzlich in dieses Ziel gezeichnet (siehe PaintHistory). */
+  layerTarget: THREE.WebGLRenderTarget | null = null;
+  private pendingLayer: THREE.WebGLRenderTarget | null = null;
+  private layerOps: { crop: THREE.ShaderMaterial; draw: THREE.ShaderMaterial; scene: THREE.Scene; cropScene: THREE.Scene } | null = null;
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private geo = new THREE.InstancedBufferGeometry();
@@ -269,6 +273,7 @@ export class SegmentPainter {
     this.material.dispose();
     this.dropGeo.dispose();
     this.dropMat.dispose();
+    this.layerOps?.crop.dispose(); this.layerOps?.draw.dispose();
   }
 
   get hasGpuTimer(): boolean { return !!this.timer; }
@@ -343,8 +348,10 @@ export class SegmentPainter {
 
   /** Zeichenart gewechselt: Anhängiges der anderen Art vorher zeichnen, damit die Reihenfolge der Striche stimmt. */
   private switchKind(kind: 'seg' | 'drop'): void {
-    if (this.lastKind && this.lastKind !== kind && (this.count > 0 || this.dropBuf.count > 0)) this.flush(this.autoTarget ?? this.rt);
+    const pending = this.count > 0 || this.dropBuf.count > 0;
+    if (pending && ((this.lastKind && this.lastKind !== kind) || this.pendingLayer !== this.layerTarget)) this.flush(this.autoTarget ?? this.rt);
     this.lastKind = kind;
+    this.pendingLayer = this.layerTarget;
   }
 
   /** Kegel-Segment als Tröpfchen (CPU, deterministisch aus dem Seed). */
@@ -379,7 +386,10 @@ export class SegmentPainter {
   flush(target: THREE.WebGLRenderTarget = this.rt): void {
     this.collectTimer();
     this.lastKind = null;
-    if (this.dropBuf.count > 0) this.flushDroplets(target);
+    const layer = this.pendingLayer;
+    this.pendingLayer = null;
+    const targets = layer && target === this.rt ? [target, layer] : [target];     // Strich-Ebene: derselbe Inhalt zusätzlich in die Ebene
+    if (this.dropBuf.count > 0) this.flushDroplets(targets);
     if (this.count === 0) { this.segmentsLastFlush = 0; return; }
     for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.count * a.itemSize); a.needsUpdate = true; }
     this.geo.instanceCount = this.count;
@@ -389,14 +399,13 @@ export class SegmentPainter {
     const prevRT = r.getRenderTarget();
     r.xr.enabled = false;            // sonst würde three die XR-Kamera für den Offscreen-Pass einsetzen
     r.autoClear = false;
-    r.setRenderTarget(target);
     let q: any = null;
     if (this.timer) {
       const gl = r.getContext() as WebGL2RenderingContext;
       q = gl.createQuery();
       gl.beginQuery(this.timer.TIME_ELAPSED_EXT, q);
     }
-    r.render(this.scene, this.cam);
+    for (const t of targets) { r.setRenderTarget(t); r.render(this.scene, this.cam); }
     if (q) {
       (r.getContext() as WebGL2RenderingContext).endQuery(this.timer.TIME_ELAPSED_EXT);
       this.queries.push(q);
@@ -408,13 +417,97 @@ export class SegmentPainter {
     this.count = 0;
   }
 
-  /** Tröpfchen in Blöcken zeichnen (Reihenfolge wie erzeugt). */
-  private flushDroplets(target: THREE.WebGLRenderTarget): void {
-    const buf = this.dropBuf, total = buf.count;
+  // ---------------- Ebenen (Undo) ----------------
+
+  /** Leere Ebene (z. B. Strich-Ebene oder Checkpoint) beliebiger Größe. */
+  createLayerTarget(w: number, h: number): THREE.WebGLRenderTarget {
+    const t = new THREE.WebGLRenderTarget(w, h, {
+      format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      depthBuffer: false, stencilBuffer: false, generateMipmaps: false,
+    });
+    this.clear(t);
+    return t;
+  }
+
+  private ops() {
+    if (this.layerOps) return this.layerOps;
+    const quad = new THREE.PlaneGeometry(2, 2);
+    const crop = new THREE.ShaderMaterial({
+      uniforms: { tSrc: { value: null }, uOffset: { value: new THREE.Vector2() }, uSrcSize: { value: new THREE.Vector2() } },
+      vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D tSrc; uniform vec2 uOffset; uniform vec2 uSrcSize; void main() { gl_FragColor = texture2D(tSrc, (gl_FragCoord.xy + uOffset) / uSrcSize); }',
+      blending: THREE.NoBlending, depthTest: false, depthWrite: false,
+    });
+    const draw = new THREE.ShaderMaterial({
+      uniforms: { tSrc: { value: null }, uRect: { value: new THREE.Vector4() }, uSize: { value: new THREE.Vector2() } },
+      vertexShader: 'uniform vec4 uRect; uniform vec2 uSize; varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; vec2 px = uRect.xy + vUv * uRect.zw; gl_Position = vec4(px / uSize * 2.0 - 1.0, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D tSrc; varying vec2 vUv; void main() { gl_FragColor = texture2D(tSrc, vUv); }',
+      transparent: true, depthTest: false, depthWrite: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    });
+    const mk = (m: THREE.ShaderMaterial) => { const mesh = new THREE.Mesh(quad, m); mesh.frustumCulled = false; const sc = new THREE.Scene(); sc.add(mesh); return sc; };
+    this.layerOps = { crop, draw, scene: mk(draw), cropScene: mk(crop) };
+    return this.layerOps;
+  }
+
+  private withTarget(target: THREE.WebGLRenderTarget, fn: () => void): void {
     const r = this.renderer;
     const xrWas = r.xr.enabled, autoClear = r.autoClear, prevRT = r.getRenderTarget();
     r.xr.enabled = false; r.autoClear = false;
     r.setRenderTarget(target);
+    try { fn(); } finally { r.setRenderTarget(prevRT); r.autoClear = autoClear; r.xr.enabled = xrWas; }
+  }
+
+  /** Ausschnitt (x, y, w, h in Pixeln) eines Ziels als neue, kompakte Ebene. */
+  crop(src: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number): THREE.WebGLRenderTarget {
+    const out = this.createLayerTarget(w, h);
+    const o = this.ops();
+    o.crop.uniforms.tSrc.value = src.texture;
+    o.crop.uniforms.uOffset.value.set(x, y);
+    o.crop.uniforms.uSrcSize.value.set(src.width, src.height);
+    this.withTarget(out, () => this.renderer.render(o.cropScene, this.cam));
+    return out;
+  }
+
+  /** Ausschnitt eines Ziels leeren (transparent). */
+  clearRegion(rt: THREE.WebGLRenderTarget, x: number, y: number, w: number, h: number): void {
+    const r = this.renderer;
+    const prevRT = r.getRenderTarget();
+    const prevColor = new THREE.Color(); r.getClearColor(prevColor);
+    const prevAlpha = r.getClearAlpha();
+    r.setRenderTarget(rt);
+    rt.scissor.set(x, y, w, h); rt.scissorTest = true;
+    r.setClearColor(0x000000, 0);
+    r.clear(true, false, false);
+    rt.scissorTest = false;
+    r.setRenderTarget(prevRT);
+    r.setClearColor(prevColor, prevAlpha);
+  }
+
+  /** Ebene an Pixelposition (x, y) über das Ziel legen (Standard: Canvas). */
+  drawLayer(layer: THREE.WebGLRenderTarget, x: number, y: number, target: THREE.WebGLRenderTarget = this.rt): void {
+    const o = this.ops();
+    o.draw.uniforms.tSrc.value = layer.texture;
+    o.draw.uniforms.uRect.value.set(x, y, layer.width, layer.height);
+    o.draw.uniforms.uSize.value.set(target.width, target.height);
+    this.withTarget(target, () => this.renderer.render(o.scene, this.cam));
+  }
+
+  /** Zeichenfläche für ein anderes Ziel umstellen (kompakte Ebene beim Nachzeichnen von Drips). */
+  setViewSize(w: number, h: number): void {
+    this.material.uniforms.uSize.value.set(w, h);
+    this.dropMat.uniforms.uSize.value.set(w, h);
+  }
+
+  /** Tröpfchen in Blöcken zeichnen (Reihenfolge wie erzeugt). */
+  private flushDroplets(targets: THREE.WebGLRenderTarget[]): void {
+    const buf = this.dropBuf, total = buf.count;
+    const r = this.renderer;
+    const xrWas = r.xr.enabled, autoClear = r.autoClear, prevRT = r.getRenderTarget();
+    r.xr.enabled = false; r.autoClear = false;
     let q: any = null;
     if (this.timer) {
       const gl = r.getContext() as WebGL2RenderingContext;
@@ -434,7 +527,7 @@ export class SegmentPainter {
       }
       for (const a of [this.dropA, this.dropC]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 3); a.needsUpdate = true; }
       this.dropGeo.instanceCount = n;
-      r.render(this.dropScene, this.cam);
+      for (const t of targets) { r.setRenderTarget(t); r.render(this.dropScene, this.cam); }
     }
     if (q) {
       (r.getContext() as WebGL2RenderingContext).endQuery(this.timer.TIME_ELAPSED_EXT);
