@@ -49,6 +49,7 @@ export class M4Shelf extends M1Placement {
     'Köpfe: Dose in der einen Hand, Grip an einem Kopf auf dem unteren Brett mit der anderen, Kopf an die Düse halten = aufstecken',
     'Schnellwechsel: Thumbstick links/rechts (Desktop: Q/E) wechselt den Kopf der gehaltenen Dose · Fan: Controller drehen dreht den Fächer',
     'Linke Hand: X = Verbrauch (realistisch / Spaß / Test 25x), Y = Knappheit (begrenzter Vorrat)',
+    'Stick nach oben (rechts): Poster in die Galerie speichern (auch beim Entfernen). Galerie, Download, Fortsetzen: Seite #gallery',
   ];
 
   protected paintWithRightHand = false;

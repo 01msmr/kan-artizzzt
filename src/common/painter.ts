@@ -191,7 +191,7 @@ export class SegmentPainter {
   }
 
   /** Pixel aus einem anderen Ziel gleicher Größe übernehmen (ohne Blending), z. B. Checkpoint → Canvas. */
-  copyFrom(src: THREE.WebGLRenderTarget): void {
+  copyFrom(src: THREE.WebGLRenderTarget | THREE.Texture): void {
     if (!this.blit) {
       const mat = new THREE.ShaderMaterial({
         uniforms: { tDiffuse: { value: null } },
@@ -207,7 +207,7 @@ export class SegmentPainter {
     const r = this.renderer;
     const xrWas = r.xr.enabled, autoClear = r.autoClear, prevRT = r.getRenderTarget();
     r.xr.enabled = false; r.autoClear = false;
-    this.blit.mat.uniforms.tDiffuse.value = src.texture;
+    this.blit.mat.uniforms.tDiffuse.value = 'texture' in src ? src.texture : src;
     r.setRenderTarget(this.rt);
     r.render(this.blit.scene, this.cam);
     r.setRenderTarget(prevRT); r.autoClear = autoClear; r.xr.enabled = xrWas;

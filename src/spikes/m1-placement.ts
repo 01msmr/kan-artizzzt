@@ -4,7 +4,9 @@ import { CAPS, computeSpray } from '../common/spray';
 import { PosterPlacementTool, type PreviewReason } from '../core/placement';
 import { corner, rectFromPoints, type Corner, type PosterRect, type WallHit } from '../core/posterMath';
 import type { Vec3 } from '../core/vec';
+import { hashParams } from '../common/params';
 import { PlacedPoster } from '../poster/placedPoster';
+import { loadRecord, restorePoster, savePoster } from '../poster/posterIO';
 import { MrWallProvider } from '../walls/mrWall';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
@@ -30,6 +32,7 @@ export class M1Placement implements Spike {
     'Trigger: Punkt A (links oben), dann Punkt B (rechts unten) · Grip: abbrechen bzw. Poster entfernen',
     'B: Seitenverhältnis (frei / A quer / A hoch / 16:9 / 1:1) · Grip an einer Ecke: Größe ziehen (nur solange nicht bemalt)',
     'Nach dem Aufhängen: Trigger sprüht · A: Rückgängig · Stick-Klick: Wiederholen · linker Stick-Klick: Poster leeren (rückgängig zu machen)',
+    'Stick nach oben: Poster in die Galerie speichern (geschieht auch beim Entfernen). Galerie, Download, Fortsetzen: Seite #gallery',
     'Fenster/Bilder werden nicht beklebt. Desktop: Maus + Tasten A/B/G',
   ];
 
@@ -49,6 +52,10 @@ export class M1Placement implements Spike {
   private aspectIdx = 0;
   private armed = true;
   protected message = '';
+  private pendingRestore: string | null = null;
+  private saveLatch = false;
+  private saving = false;
+  private lastSaved = '';
 
   // Einhängepunkte für Erweiterungen (M4)
   protected paintWithRightHand = true;   // M1: rechter Controller sprüht mit fester Farbe
@@ -59,6 +66,7 @@ export class M1Placement implements Spike {
   private lastReport = 0;
 
   init(app: App): void {
+    this.pendingRestore = hashParams().get('restore');
     this.room = buildRoomView(virtualRoom());
     app.scene.add(this.room);
 
@@ -104,6 +112,7 @@ export class M1Placement implements Spike {
 
   update(app: App, dt: number, frame?: XRFrame): void {
     const h = app.input.right;
+    if (this.pendingRestore) { const id = this.pendingRestore; this.pendingRestore = null; void this.restore(app, id); }
     if (this.mr && frame) {
       const ref = app.renderer.xr.getReferenceSpace();
       if (ref) this.mr.update(frame, ref);
@@ -181,6 +190,7 @@ export class M1Placement implements Spike {
 
   protected removePoster(app: App): void {
     this.endStroke();
+    if (this.poster?.locked) void this.save(app, 'beim Entfernen');   // bemaltes Poster nicht verlieren
     this.poster?.dispose();
     this.poster = null;
     this.tool.reset();
@@ -216,6 +226,8 @@ export class M1Placement implements Spike {
     }
 
     if (!this.armed && h.trigger < 0.2) this.armed = true;
+    // Speichern: Stick nach oben (Desktop: K)
+    if (h.stickY < -0.7) { if (!this.saveLatch) { this.saveLatch = true; app.input.pulse(h, 0.3, 40); void this.save(app, 'manuell'); } } else this.saveLatch = false;
     // Undo/Redo/Leeren (nicht während des Sprühens)
     if (h.pressed('a')) poster.paint.undo();
     if (h.pressed('stick')) poster.paint.redo();
@@ -237,6 +249,48 @@ export class M1Placement implements Spike {
   }
 
   private endStroke(): void { this.poster?.paint.end('right'); }
+
+  // ---------------- Galerie: Speichern und Wiederherstellen ----------------
+
+  protected wallKind(): 'virtual' | 'mr' { return this.mr ? 'mr' : 'virtual'; }
+
+  /** Poster in die Galerie speichern. Liest die Pixel sofort, das Poster darf direkt danach entfernt werden. */
+  protected async save(app: App, reason: string): Promise<void> {
+    const poster = this.poster;
+    if (!poster || this.saving) return;
+    this.saving = true;
+    try {
+      poster.paint.update(0);                                  // anhängige Segmente zeichnen
+      const meta = await savePoster(app.renderer, poster, this.wallKind());
+      this.lastSaved = new Date().toLocaleTimeString('de-DE');
+      app.log.log(`Gespeichert (${reason}): ${meta.name}`);
+      this.message = 'gespeichert';
+    } catch (e) {
+      app.log.log('Speichern fehlgeschlagen:', String(e));
+      this.message = 'Speichern fehlgeschlagen';
+    } finally { this.saving = false; }
+  }
+
+  private async restore(app: App, id: string): Promise<void> {
+    try {
+      const rec = await loadRecord(id);
+      if (!rec) { app.log.log('Wiederherstellen: Poster nicht gefunden:', id); return; }
+      if (rec.wall !== this.wallKind()) {
+        app.log.log(`Wiederherstellen: Poster hing im ${rec.wall === 'mr' ? 'echten Raum (MR)' : 'virtuellen Raum'}, hier nicht möglich. In der Galerie als PNG laden.`);
+        return;
+      }
+      if (this.poster) return;
+      const poster = await restorePoster(app.renderer, rec);
+      this.poster = poster;
+      app.scene.add(poster.group);
+      poster.setHandlesVisible(false);
+      this.onPosterCreated(app, poster);
+      this.previewGroup.visible = false; this.pin.visible = false;
+      app.log.log(`Wiederhergestellt: ${rec.name}`);
+    } catch (e) {
+      app.log.log('Wiederherstellen fehlgeschlagen:', String(e));
+    }
+  }
 
   // ---------------- Anzeige ----------------
 
@@ -262,5 +316,6 @@ export class M1Placement implements Spike {
     L.setStatus('Größe', r ? `${r.width.toFixed(2)} x ${r.height.toFixed(2)} m` : '-');
     const reason = this.tool.state === 'placingB' ? REASON[this.tool.preview.reason] : '';
     L.setStatus('Hinweis', reason || this.message || '-');
+    if (this.lastSaved) L.setStatus('Galerie', `zuletzt gespeichert ${this.lastSaved}`);
   }
 }

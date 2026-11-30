@@ -102,6 +102,7 @@ export class Input {
     h.a = this.keys.has('a');
     h.b = this.keys.has('b');
     h.stick = this.keys.has('r');             // R = Stick-Klick (Wiederholen)
+    h.stickY = this.keys.has('k') ? -1 : 0;   // K = Stick nach oben (Poster speichern)
     h.squeeze = this.keys.has('g') ? 1 : 0;
     h.stickX = this.keys.has('e') ? 1 : this.keys.has('q') ? -1 : 0; // Q/E = Thumbstick links/rechts (Kopfwechsel)
   }

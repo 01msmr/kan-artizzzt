@@ -100,10 +100,15 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
   (auch das ist rückgängig zu machen). Während des Sprühens ist Undo gesperrt. Desktop: A, R (wiederholen), C (leeren).
 - **Drips (M7a):** Zu viel Farbe an einer Stelle (zu nah, zu langsam, zu lange; dicke Köpfe eher als dünne) läuft als Tropfen nach unten.
   Fat/Fan laufen leicht, Standard/Soft seltener, Skinny kaum. Werte: `dripFactor` je Kopf in `src/data/caps.json`, Schwelle/Trocknung in `src/common/drips.ts`.
+- **Speichern, Galerie, Export (M7b):** **Stick nach oben** (rechts) speichert das Poster in die Galerie (Desktop: K). Das Entfernen eines **bemalten** Posters speichert automatisch.
+  Die Seite **`/#gallery`** zeigt alle gespeicherten Poster mit Vorschau, **PNG herunterladen** (mit Papierhintergrund, fertig zum Teilen), **Löschen** (mit Rückfrage)
+  und **Fortsetzen** (öffnet `#m4?restore=<id>` und hängt das Poster an derselben Stelle wieder auf, Undo-Verlauf beginnt neu).
+  **Poster im echten Raum (MR)** lassen sich nur als PNG laden: Ihre Koordinaten gelten nur in der Sitzung, in der sie entstanden. Fortsetzen im echten Raum folgt mit den Raum-Ankern (S4).
 **Prüfen (echte Quest):** Läuft Farbe bei zu langem Verweilen sichtbar nach unten, aber nicht bei normalem Sprühen? Ist die Undo-Taste (A) gut erreichbar, ohne aus Versehen auszulösen? Greift man auf Anhieb (Greifradius 10 cm)? Stimmt die Höhe des Regals (obere Reihe ca. 1,45 m)? Wird Schütteln zuverlässig erkannt und nicht
 beim normalen Bewegen ausgelöst? Ist die Ausrichtung der Dose in der Hand natürlich (Düse an der Strahlspitze)? Leert sich die Dose spürbar (400 ml, Standard-Kopf ca. 12 min)? Lassen sich Köpfe angenehm aufstecken (3,5 cm Radius) und ist der Fan-Fächer beim Drehen gut lesbar?
 **Automatisch getestet** (`tests/e2e/m4.test.ts`, `m6.test.ts`, `painter.test.ts`, `src/core/{cans,shelf,shaking}.test.ts`): Köpfe aufstecken, Schnellwechsel, Fan-Ellipse 3:1 mit Roll, Fan-Verbindungen im Painter, Regalgeometrie, Greifen/Einrasten, Farbe und Verbrauch beim Sprühen,
 leere Dose malt nicht und geht in den Eimer, Fallen und Rückkehr, beide Hände, Schütteln im Frame-Loop, Knappheit.
+Speichern/Galerie/Export (`tests/e2e/m7b.test.ts`): PNG-Rundlauf (±3 Rundung), Ausrichtung, Papier-PNG, Speicher (IndexedDB), Wiederherstellen nach Neustart (Lage, Inhalt, gesperrt, Regal), Autosave beim Entfernen, MR-Poster im virtuellen Raum, Speichern per Stick in der simulierten Quest, Galerie-Seite (Sortierung, Download, Löschen).
 Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): pixelgleiche Wiederherstellung (Körnung, Fan, mehrere Hände), Tiefenbegrenzung mit Checkpoint, Leeren rückgängig, Drips laufen nur nach unten und werden mit ihrem Strich entfernt.
 
 ## Ergebnisse (bitte nach jedem Lauf ausfüllen)
