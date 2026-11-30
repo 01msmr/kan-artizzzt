@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type Btn = 'trigger' | 'squeeze' | 'a' | 'b';
+export type Btn = 'trigger' | 'squeeze' | 'a' | 'b' | 'stick';
 
 export class Hand {
   valid = false;
@@ -13,15 +13,16 @@ export class Hand {
   squeeze = 0;
   a = false;                                // A (rechts) bzw. X (links)
   b = false;                                // B (rechts) bzw. Y (links)
+  stick = false;                            // Thumbstick gedrückt
   stickX = 0;
   stickY = 0;
-  private prev: Record<Btn, boolean> = { trigger: false, squeeze: false, a: false, b: false };
+  private prev: Record<Btn, boolean> = { trigger: false, squeeze: false, a: false, b: false, stick: false };
 
   held(k: Btn): boolean { return this.cur(k); }
   pressed(k: Btn): boolean { return this.cur(k) && !this.prev[k]; }
   released(k: Btn): boolean { return !this.cur(k) && this.prev[k]; }
   endFrame(): void {
-    for (const k of ['trigger', 'squeeze', 'a', 'b'] as Btn[]) this.prev[k] = this.cur(k);
+    for (const k of ['trigger', 'squeeze', 'a', 'b', 'stick'] as Btn[]) this.prev[k] = this.cur(k);
   }
   private cur(k: Btn): boolean {
     if (!this.valid) return false;
@@ -30,6 +31,7 @@ export class Hand {
       case 'squeeze': return this.squeeze > 0.5;
       case 'a': return this.a;
       case 'b': return this.b;
+      case 'stick': return this.stick;
     }
   }
 }
@@ -89,6 +91,7 @@ export class Input {
   private updateDesktop(): void {
     this.left.valid = true;
     this.left.trigger = this.keys.has('t') ? 1 : 0;
+    this.left.stick = this.keys.has('c');      // C = linker Stick-Klick (Poster leeren)
     const h = this.right;
     this.ray.setFromCamera(this.mouse, this.camera);
     h.valid = true;
@@ -98,6 +101,7 @@ export class Input {
     h.trigger = this.mouseDown ? 1 : 0;
     h.a = this.keys.has('a');
     h.b = this.keys.has('b');
+    h.stick = this.keys.has('r');             // R = Stick-Klick (Wiederholen)
     h.squeeze = this.keys.has('g') ? 1 : 0;
     h.stickX = this.keys.has('e') ? 1 : this.keys.has('q') ? -1 : 0; // Q/E = Thumbstick links/rechts (Kopfwechsel)
   }
@@ -124,6 +128,7 @@ export class Input {
         h.squeeze = gp.buttons[1]?.value ?? 0;
         h.a = !!gp.buttons[4]?.pressed;
         h.b = !!gp.buttons[5]?.pressed;
+        h.stick = !!gp.buttons[3]?.pressed;
         h.stickX = gp.axes[2] ?? 0;
         h.stickY = gp.axes[3] ?? 0;
       }

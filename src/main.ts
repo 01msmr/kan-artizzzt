@@ -1,5 +1,6 @@
 import { App, type Spike } from './common/app';
 import * as painter from './common/painter';
+import * as paintSession from './poster/paintSession';
 
 const SPIKES: Record<string, { title: string; desc: string; load: () => Promise<Spike> }> = {
   m1: { title: 'M1 · Poster-Platzierung', desc: 'Zwei-Punkt-Platzierung an virtueller oder echter Wand, Klebestreifen, Eck-Griffe, Sprühen.',
@@ -23,7 +24,7 @@ const ui = document.getElementById('ui')!;
 if (SPIKES[id]) {
   SPIKES[id].load().then((spike) => {
     const app = new App(spike);
-    (window as any).__kan = { app, spike, painter }; // Test-Hook (tests/e2e)
+    (window as any).__kan = { app, spike, painter, paintSession }; // Test-Hook (tests/e2e)
     return app.start();
   });
 } else {

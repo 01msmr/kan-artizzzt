@@ -91,6 +91,8 @@ export interface Segment {
   prevDx?: number; prevDy?: number; prevLen?: number;
   /** Fan-Kopf: Drehwinkel der Hauptachse (rad, im Canvas) und Seitenverhältnis (Hauptachse/Nebenachse). Standard: rund. */
   angle?: number; aspect?: number;
+  /** Rauschmuster-Seed (nur für Wiederholungen: gleiche Segmente ergeben exakt die gleichen Pixel). Standard: fortlaufend. */
+  seed?: number;
 }
 
 /**
@@ -108,7 +110,10 @@ export class SegmentPainter {
   private seg: Float32Array; private rad: Float32Array; private col: Float32Array; private prev: Float32Array; private shape: Float32Array;
   private attrs: THREE.InstancedBufferAttribute[] = [];
   private count = 0;
+  private blit: { scene: THREE.Scene; mat: THREE.ShaderMaterial } | null = null;
   private seed = 0;
+  /** Seed des zuletzt hinzugefügten Segments (für das Strichprotokoll). */
+  lastSeed = 0;
   private timer: any = null;
   private queries: any[] = [];
 
@@ -161,28 +166,68 @@ export class SegmentPainter {
   get hasGpuTimer(): boolean { return !!this.timer; }
   get pending(): number { return this.count; }
 
-  clear(): void {
+  /** Neues, leeres Ziel mit denselben Eigenschaften (z. B. Checkpoint für Undo). */
+  createTarget(): THREE.WebGLRenderTarget {
+    const t = new THREE.WebGLRenderTarget(this.width, this.height, {
+      format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+      minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+      depthBuffer: false, stencilBuffer: false, generateMipmaps: false,
+    });
+    this.clear(t);
+    return t;
+  }
+
+  clear(target: THREE.WebGLRenderTarget = this.rt): void {
     const r = this.renderer;
     const prevRT = r.getRenderTarget();
     const prevColor = new THREE.Color(); r.getClearColor(prevColor);
     const prevAlpha = r.getClearAlpha();
-    r.setRenderTarget(this.rt);
+    r.setRenderTarget(target);
     r.setClearColor(0x000000, 0);
     r.clear(true, false, false);
     r.setRenderTarget(prevRT);
     r.setClearColor(prevColor, prevAlpha);
-    this.count = 0;
+    if (target === this.rt) this.count = 0;
+  }
+
+  /** Pixel aus einem anderen Ziel gleicher Größe übernehmen (ohne Blending), z. B. Checkpoint → Canvas. */
+  copyFrom(src: THREE.WebGLRenderTarget): void {
+    if (!this.blit) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { tDiffuse: { value: null } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }',
+        blending: THREE.NoBlending, depthTest: false, depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+      mesh.frustumCulled = false;
+      const scene = new THREE.Scene(); scene.add(mesh);
+      this.blit = { scene, mat };
+    }
+    const r = this.renderer;
+    const xrWas = r.xr.enabled, autoClear = r.autoClear, prevRT = r.getRenderTarget();
+    r.xr.enabled = false; r.autoClear = false;
+    this.blit.mat.uniforms.tDiffuse.value = src.texture;
+    r.setRenderTarget(this.rt);
+    r.render(this.blit.scene, this.cam);
+    r.setRenderTarget(prevRT); r.autoClear = autoClear; r.xr.enabled = xrWas;
   }
 
   add(s: Segment): boolean {
     if (this.count >= this.maxSegments) return false;
     const i = this.count++;
     this.seg.set([s.ax, s.ay, s.bx, s.by], i * 4);
-    this.rad.set([s.r0, s.r1, s.flow, (this.seed++ % 1024) * 0.618], i * 4);
+    const seed = s.seed ?? this.seed++ % 1024;
+    this.lastSeed = seed;
+    this.rad.set([s.r0, s.r1, s.flow, seed * 0.618], i * 4);
     this.col.set([s.color.r, s.color.g, s.color.b], i * 3);
     this.prev.set([s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, 0], i * 4);
     this.shape.set([s.angle ?? 0, Math.max(1, s.aspect ?? 1)], i * 2);
     return true;
+  }
+
+  get brush(): { soft: number; grain: number } {
+    return { soft: this.material.uniforms.uSoft.value, grain: this.material.uniforms.uGrain.value };
   }
 
   setBrush(soft: number, grain: number): void {
@@ -191,7 +236,7 @@ export class SegmentPainter {
   }
 
   /** Zeichnet alle gesammelten Segmente. Vor dem Haupt-Render aufrufen (auch innerhalb einer XR-Session). */
-  flush(): void {
+  flush(target: THREE.WebGLRenderTarget = this.rt): void {
     this.collectTimer();
     if (this.count === 0) { this.segmentsLastFlush = 0; return; }
     for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.count * a.itemSize); a.needsUpdate = true; }
@@ -202,7 +247,7 @@ export class SegmentPainter {
     const prevRT = r.getRenderTarget();
     r.xr.enabled = false;            // sonst würde three die XR-Kamera für den Offscreen-Pass einsetzen
     r.autoClear = false;
-    r.setRenderTarget(this.rt);
+    r.setRenderTarget(target);
     let q: any = null;
     if (this.timer) {
       const gl = r.getContext() as WebGL2RenderingContext;
@@ -256,7 +301,10 @@ export class Stroke {
    * dwellFrames: So viele Frames ohne Bewegung vergehen, bevor Verweilen Farbe sammelt. Bei Controllerpose 0 (jeder Frame
    * liefert eine neue Pose). Bei Maus/Touch ca. 3, denn Zeigerereignisse kommen seltener als Frames und würden sonst Perlen malen.
    */
-  constructor(readonly painter: SegmentPainter, public color: THREE.Color, private dwellFrames = 0) {}
+  /** `emit`: eigener Empfänger für die Segmente (z. B. Strichprotokoll). Standard: direkt in den Painter. */
+  constructor(readonly painter: SegmentPainter, public color: THREE.Color, private dwellFrames = 0, public emit?: (s: Segment) => void) {}
+
+  private out(s: Segment): void { if (this.emit) this.emit(s); else this.painter.add(s); }
 
   get active(): boolean { return this.last !== null; }
 
@@ -270,12 +318,12 @@ export class Stroke {
     if (len < 0.25) { // Verweilen: Farbe sammelt sich als Scheibe
       this.still++;
       if (this.still <= this.dwellFrames) return;
-      this.painter.add({ ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: r, r1: r, flow, color: this.color, angle, aspect });
+      this.out({ ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: r, r1: r, flow, color: this.color, angle, aspect });
       this.last = { x: l.x, y: l.y, r };
       return;
     }
     this.still = 0;
-    this.painter.add({
+    this.out({
       ax: l.x, ay: l.y, bx: x, by: y, r0: l.r, r1: r, flow, color: this.color, angle, aspect,
       prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len,
     });
@@ -288,7 +336,7 @@ export class Stroke {
   end(): void {
     const l = this.last;
     if (!l) return;
-    this.painter.add({
+    this.out({
       ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: l.r, r1: l.r, flow: this.lastFlow, color: this.color, angle: this.angle, aspect: this.aspect,
       ...(this.moved ? { prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len } : {}),
     });

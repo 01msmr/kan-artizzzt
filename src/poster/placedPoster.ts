@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SegmentPainter } from '../common/painter';
+import { PaintSession } from './paintSession';
 import { corner, rayPlane, toUV, type Corner, type PosterRect } from '../core/posterMath';
 import { distance, type Vec3 } from '../core/vec';
 
@@ -24,10 +25,12 @@ const v3 = (a: Vec3) => new THREE.Vector3(a[0], a[1], a[2]);
 export class PlacedPoster {
   readonly group = new THREE.Group();
   painter!: SegmentPainter;
+  /** Striche, Undo/Redo und Drips dieses Posters. */
+  paint!: PaintSession;
   pxPerM = 0;
   locked = false;
   private paper: THREE.Mesh;
-  private paint: THREE.Mesh;
+  private paintMesh: THREE.Mesh;
   private tapes: THREE.Mesh[] = [];
   private handles = new Map<Corner, THREE.Mesh>();
   private slapT = -1;
@@ -38,8 +41,8 @@ export class PlacedPoster {
     const unit = new THREE.PlaneGeometry(1, 1);
     this.paper = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: 0xf4f1ea }));
     this.paper.position.z = -0.0005;
-    this.paint = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false }));
-    this.group.add(this.paper, this.paint);
+    this.paintMesh = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false }));
+    this.group.add(this.paper, this.paintMesh);
 
     const tapeGeo = new THREE.PlaneGeometry(0.07, 0.022);
     for (let i = 0; i < 4; i++) {
@@ -65,7 +68,7 @@ export class PlacedPoster {
     const o = v3(center).addScaledVector(v3(normal), WALL_OFFSET);
     this.group.matrix.makeBasis(v3(right), v3(up), v3(normal)).setPosition(o);
     this.group.matrixWorldNeedsUpdate = true;
-    for (const m of [this.paper, this.paint]) m.scale.set(width, height, 1);
+    for (const m of [this.paper, this.paintMesh]) m.scale.set(width, height, 1);
     const inset = 0.012;
     CORNERS.forEach((c, i) => {
       const sx = c.endsWith('Left') ? -1 : 1, sy = c.startsWith('top') ? 1 : -1;
@@ -79,9 +82,10 @@ export class PlacedPoster {
   reallocate(): void {
     const { width, height } = this.rect;
     this.pxPerM = Math.min(MAX_PX_PER_M, MAX_TEX / Math.max(width, height));
-    this.painter?.dispose();
+    this.paint?.dispose();     // gibt auch den Painter frei
     this.painter = new SegmentPainter(this.renderer, Math.max(16, Math.round(width * this.pxPerM)), Math.max(16, Math.round(height * this.pxPerM)));
-    const mat = this.paint.material as THREE.MeshBasicMaterial;
+    this.paint = new PaintSession(this.painter, this.pxPerM);
+    const mat = (this.paintMesh.material) as THREE.MeshBasicMaterial;
     mat.map = this.painter.rt.texture;
     mat.needsUpdate = true;
   }
@@ -141,6 +145,6 @@ export class PlacedPoster {
 
   dispose(): void {
     this.group.removeFromParent();
-    this.painter.dispose();
+    this.paint.dispose();
   }
 }
