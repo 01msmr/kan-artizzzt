@@ -20,7 +20,7 @@ export interface Spike {
 }
 
 const OPTIONAL_FEATURES = [
-  'hit-test', 'plane-detection', 'anchors', 'mesh-detection', 'hand-tracking', 'layers',
+  'hit-test', 'plane-detection', 'anchors', 'mesh-detection', 'hand-tracking', 'layers', 'bounded-floor',
 ];
 
 export class App {
