@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { App } from '../common/app';
+import { coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
 import { computeSpray } from '../common/spray';
 import { CanState, CAPS, capById } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
@@ -338,7 +339,15 @@ export class M4Shelf extends M1Placement {
       const r = poster.rect;
       angle = Math.atan2(x.x * r.up[0] + x.y * r.up[1] + x.z * r.up[2], x.x * r.right[0] + x.y * r.right[1] + x.z * r.right[2]);
     }
+    // Runde Köpfe: Kegel-Pinsel. In XR aus der echten Düsenpose (Neigung gegen die Wand → schräge Schnittebene des Sprühkegels),
+    // am Desktop senkrecht in festem Abstand. Der Fan behält vorerst seinen elliptischen Fleck (Sonderfall, folgt).
+    let cone: ConeSpec | undefined;
+    if (!cap.rollSensitive) {
+      const pose = app.renderer.xr.isPresenting ? poseFromRay(o, d, poster.rect, poster.pxPerM) : { ax: 0, ay: 0, h: DESKTOP_DIST * poster.pxPerM };
+      if (pose) cone = coneSpec(pose, cap.coneDeg, poster.pxPerM);
+    }
     poster.paint.extend(side, {
+      cone,
       x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow: sp.flow * factor,
       color: colorHex(held.can.colorId), brush: { soft: cap.soft, grain: cap.grain }, dripFactor: cap.dripFactor,
       angle, aspect: cap.ovalAspect, dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DEFAULT_DRIP, DripSystem } from '../common/drips';
 import { PaintHistory } from '../common/history';
 import { Stroke, type Segment, type SegmentPainter } from '../common/painter';
+import type { ConeSpec } from '../common/cone';
 
 export interface Brush { soft: number; grain: number }
 
@@ -14,6 +15,8 @@ export interface ExtendOpts {
   /** Wie leicht Farbe läuft (0 = nie). Kommt vom Sprühkopf. */
   dripFactor?: number;
   angle?: number; aspect?: number;
+  /** Kegel-Pinsel: Düsenpose, β und Reichweite (siehe `coneSpec`). Ersetzt dann den runden Fleck. */
+  cone?: ConeSpec;
   /** Frames ohne Bewegung, bevor Verweilen Farbe sammelt (Zeigereingabe ≈ 3, Controller 0). */
   dwellFrames?: number;
 }
@@ -76,7 +79,7 @@ export class PaintSession {
     a.colorHex = hex;
     // Pinsel und Emitter: der Emitter hat den Pinsel beim Anlegen gebunden. Bei Wechsel mitten im Strich neu verdrahten.
     a.stroke.emit = this.emitter(a.id, o.brush);
-    a.stroke.extend(o.x, o.y, o.r, o.flow, o.angle ?? 0, o.aspect ?? 1);
+    a.stroke.extend(o.x, o.y, o.r, o.flow, o.angle ?? 0, o.aspect ?? 1, o.cone);
     const area = Math.min(1, (Math.PI * o.r * o.r) / this.cellArea);
     this.drips.deposit(o.x, o.y, o.flow * area, o.dripFactor ?? 0, hex, a.id);
   }

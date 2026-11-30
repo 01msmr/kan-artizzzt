@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ConeSpec } from './cone';
 
 const VERT = /* glsl */ `
 attribute vec4 aSeg;   // Start(x,y), Ende(x,y) in Canvas-Pixeln
@@ -6,18 +7,24 @@ attribute vec4 aRad;   // r0, r1, flow, seed
 attribute vec3 aCol;
 attribute vec2 aShape; // Drehwinkel (rad) und Seitenverhältnis des Flecks (1 = rund, Fan > 1)
 attribute vec4 aPrev;  // Anschluss: Richtung (x,y) und Länge (z) des vorherigen Segments im selben Strich, z = 0: kein Anschluss
+attribute vec3 aPoseA; // Kegel-Pinsel: Düsenpose am Anfang (Achsenkomponenten x, y und Höhe über der Wand in Pixeln)
+attribute vec3 aPoseB; // ... am Ende
+attribute vec2 aCone;  // halber Öffnungswinkel β (rad, 0 = kein Kegel-Pinsel) und Reichweite des Flecks (Pixel)
 uniform vec2 uSize;
 flat varying vec4 vSeg;
 flat varying vec4 vRad;
 flat varying vec3 vCol;
 flat varying vec4 vPrev;
 flat varying vec2 vShape;
+flat varying vec3 vPoseA;
+flat varying vec3 vPoseB;
+flat varying vec2 vCone;
 void main() {
-  float rmax = (max(aRad.x, aRad.y) + 1.5) * max(aShape.y, 1.0);
+  float rmax = aCone.x > 0.0 ? aCone.y : (max(aRad.x, aRad.y) + 1.5) * max(aShape.y, 1.0);
   vec2 mn = min(aSeg.xy, aSeg.zw) - rmax;
   vec2 mx = max(aSeg.xy, aSeg.zw) + rmax;
   vec2 px = mix(mn, mx, position.xy * 0.5 + 0.5);
-  vSeg = aSeg; vRad = aRad; vCol = aCol; vPrev = aPrev; vShape = aShape;
+  vSeg = aSeg; vRad = aRad; vCol = aCol; vPrev = aPrev; vShape = aShape; vPoseA = aPoseA; vPoseB = aPoseB; vCone = aCone;
   gl_Position = vec4(px / uSize * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
@@ -30,6 +37,9 @@ flat varying vec4 vRad;
 flat varying vec3 vCol;
 flat varying vec4 vPrev;
 flat varying vec2 vShape;
+flat varying vec3 vPoseA;
+flat varying vec3 vPoseB;
+flat varying vec2 vCone;
 // Ellipse -> Kreis: drehen und entlang der Hauptachse stauchen. Affine Abbildungen erhalten Minkowski-Summen: ein über den
 // Strich gezogener elliptischer Fleck ist im transformierten Raum ein gewöhnlicher Kapsel-Strich (alle Verbindungsregeln gelten dort).
 vec2 T(vec2 v) {
@@ -45,6 +55,7 @@ void main() {
   // gl_FragCoord statt interpolierter Position: exakte Pixelmitte. Sonst entscheiden zwei Segmente an ihrer gemeinsamen
   // Grenze wegen Interpolationsfehlern (~0,004 px) unterschiedlich (Lücken oder Doppelpixel).
   vec2 px = gl_FragCoord.xy;
+  bool cone = vCone.x > 0.0;                 // Kegel-Pinsel (Düsenpose) statt rundem Kapsel-Fleck; dann ist T die Identität
   vec2 a = vSeg.xy; vec2 ab = T(vSeg.zw - a);
   float l2 = dot(ab, ab);
   vec2 q = T(px - a);
@@ -69,16 +80,39 @@ void main() {
     // vorherige Segment kürzer als der Radius ist.
     if (inCap && along <= 0.0) discard;
     // Rechteck: die Überlappung auf der Innenseite des Knicks auslassen
-    if (!inCap && along <= 0.0 && along >= -pl && lat <= vRad.x) discard;
+    if (!inCap && along <= 0.0 && along >= -pl && lat <= (cone ? vCone.y : vRad.x)) discard;
   }
-  float r = mix(vRad.x, vRad.y, t);
-  float d = length(q - ab * t);
-  float w = max(1.0, r * uSoft);
-  float core = 1.0 - smoothstep(r - w, r, d);
-  if (core <= 0.0) discard;
-  float n = hash(floor(px) + vRad.w * 37.0);
-  float grain = mix(1.0, smoothstep(0.15, 0.85, n), uGrain);
-  float alpha = clamp(core * vRad.z * grain, 0.0, 1.0);
+  float alpha;
+  if (cone) {
+    // Pro Wandpunkt: Strahl von der Düse N zum Punkt P. Farbmenge ~ Profil(θ) · cos φ / d²  (θ: Winkel zur Achse, φ: Auftreffwinkel)
+    vec2 H = a + (vSeg.zw - a) * t;                       // Treffpunkt der Achse an dieser Stelle des Segments
+    vec3 pose = mix(vPoseA, vPoseB, t);
+    float h = max(pose.z, 1e-3);                          // Höhe der Düse über der Wand
+    float az = sqrt(max(1.0 - dot(pose.xy, pose.xy), 0.0025));   // Wandkomponente der Achse (Betrag), mindestens 0,05
+    float dAxis = h / az;                                 // Abstand Düse → Treffpunkt entlang der Achse
+    vec3 axis3 = vec3(pose.xy, -az);
+    vec3 N = vec3(H - dAxis * pose.xy, h);                // Düsenposition (Fußpunkt = H − dAxis·axy)
+    vec3 v = vec3(px, 0.0) - N;
+    float dist = length(v);
+    float theta = atan(length(cross(v, axis3)), dot(v, axis3));
+    float beta = vCone.x;
+    float we = min(max(beta * uSoft, 1.0 / dist), beta);  // Randbreite im Winkelraum: nah an der Düse ist derselbe Winkel eine kürzere Strecke, der Rand scharf
+    float prof = 1.0 - smoothstep(beta - we, beta, theta);
+    if (prof <= 0.0) discard;
+    float dens = prof * (h / dist) * (dAxis / dist) * (dAxis / dist);
+    float n = hash(floor(px) + vRad.w * 37.0);
+    float grain = mix(1.0, smoothstep(0.15, 0.85, n), uGrain);
+    alpha = clamp(dens * vRad.z * grain, 0.0, 1.0);
+  } else {
+    float r = mix(vRad.x, vRad.y, t);
+    float d = length(q - ab * t);
+    float w = max(1.0, r * uSoft);
+    float core = 1.0 - smoothstep(r - w, r, d);
+    if (core <= 0.0) discard;
+    float n = hash(floor(px) + vRad.w * 37.0);
+    float grain = mix(1.0, smoothstep(0.15, 0.85, n), uGrain);
+    alpha = clamp(core * vRad.z * grain, 0.0, 1.0);
+  }
   gl_FragColor = vec4(vCol * alpha, alpha);   // premultiplied
 }`;
 
@@ -91,6 +125,8 @@ export interface Segment {
   prevDx?: number; prevDy?: number; prevLen?: number;
   /** Fan-Kopf: Drehwinkel der Hauptachse (rad, im Canvas) und Seitenverhältnis (Hauptachse/Nebenachse). Standard: rund. */
   angle?: number; aspect?: number;
+  /** Kegel-Pinsel (statt rundem Fleck): Düsenpose am Anfang/Ende, halber Öffnungswinkel β (rad) und Reichweite (Pixel). Radien werden dann nicht verwendet. */
+  poseA?: [number, number, number]; poseB?: [number, number, number]; beta?: number; reach?: number;
   /** Rauschmuster-Seed (nur für Wiederholungen: gleiche Segmente ergeben exakt die gleichen Pixel). Standard: fortlaufend. */
   seed?: number;
 }
@@ -107,7 +143,7 @@ export class SegmentPainter {
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private geo = new THREE.InstancedBufferGeometry();
-  private seg: Float32Array; private rad: Float32Array; private col: Float32Array; private prev: Float32Array; private shape: Float32Array;
+  private seg: Float32Array; private rad: Float32Array; private col: Float32Array; private prev: Float32Array; private shape: Float32Array; private poseA: Float32Array; private poseB: Float32Array; private coneArr: Float32Array;
   private attrs: THREE.InstancedBufferAttribute[] = [];
   private count = 0;
   private blit: { scene: THREE.Scene; mat: THREE.ShaderMaterial } | null = null;
@@ -128,6 +164,9 @@ export class SegmentPainter {
     this.col = new Float32Array(maxSegments * 3);
     this.prev = new Float32Array(maxSegments * 4);
     this.shape = new Float32Array(maxSegments * 2);
+    this.poseA = new Float32Array(maxSegments * 3);
+    this.poseB = new Float32Array(maxSegments * 3);
+    this.coneArr = new Float32Array(maxSegments * 2);
 
     const corner = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]);
     this.geo.setAttribute('position', new THREE.BufferAttribute(corner, 3));
@@ -138,7 +177,7 @@ export class SegmentPainter {
       this.geo.setAttribute(name, a);
       this.attrs.push(a);
     };
-    mk('aSeg', this.seg, 4); mk('aRad', this.rad, 4); mk('aCol', this.col, 3); mk('aPrev', this.prev, 4); mk('aShape', this.shape, 2);
+    mk('aSeg', this.seg, 4); mk('aRad', this.rad, 4); mk('aCol', this.col, 3); mk('aPrev', this.prev, 4); mk('aShape', this.shape, 2); mk('aPoseA', this.poseA, 3); mk('aPoseB', this.poseB, 3); mk('aCone', this.coneArr, 2);
 
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
@@ -223,6 +262,9 @@ export class SegmentPainter {
     this.col.set([s.color.r, s.color.g, s.color.b], i * 3);
     this.prev.set([s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, 0], i * 4);
     this.shape.set([s.angle ?? 0, Math.max(1, s.aspect ?? 1)], i * 2);
+    this.poseA.set(s.poseA ?? [0, 0, 0], i * 3);
+    this.poseB.set(s.poseB ?? s.poseA ?? [0, 0, 0], i * 3);
+    this.coneArr.set([s.beta ?? 0, s.reach ?? 0], i * 2);
     return true;
   }
 
@@ -289,7 +331,7 @@ export class SegmentPainter {
  * Verweilen (Farbe sammelt sich an derselben Stelle) und die runde Endkappe.
  */
 export class Stroke {
-  private last: { x: number; y: number; r: number } | null = null;
+  private last: { x: number; y: number; r: number; cone?: ConeSpec } | null = null;
   private dir = { dx: 0, dy: 0, len: 0 };
   private moved = false;
   private lastFlow = 0;
@@ -308,27 +350,40 @@ export class Stroke {
 
   get active(): boolean { return this.last !== null; }
 
-  /** Neuen Punkt anhängen (Canvas-Pixel, Radius in Pixeln, Deckkraft dieses Frames, optional elliptische Form des Fans). */
-  extend(x: number, y: number, r: number, flow: number, angle = 0, aspect = 1): void {
+  /** Kegel-Felder für ein Segment von `from` nach `to` (leer, wenn kein Kegel-Pinsel verwendet wird). */
+  private coneFields(from: ConeSpec | undefined, to: ConeSpec | undefined): Partial<Segment> {
+    if (!to) return {};
+    const a = from ?? to;
+    return {
+      poseA: [a.pose.ax, a.pose.ay, a.pose.h], poseB: [to.pose.ax, to.pose.ay, to.pose.h],
+      beta: to.beta, reach: Math.max(a.reach, to.reach), angle: 0, aspect: 1,
+    };
+  }
+
+  /**
+   * Neuen Punkt anhängen (Canvas-Pixel, Radius in Pixeln, Deckkraft dieses Frames, optional elliptische Form des Fans).
+   * Mit `cone` wird statt des runden Flecks der Kegel-Pinsel verwendet (Düsenpose, schräge Schnittebene des Sprühkegels), `r` gilt dann nicht.
+   */
+  extend(x: number, y: number, r: number, flow: number, angle = 0, aspect = 1, cone?: ConeSpec): void {
     this.angle = angle; this.aspect = aspect;
     const l = this.last;
-    if (!l) { this.last = { x, y, r }; this.lastFlow = flow; return; } // erster Punkt: noch nichts malen
+    if (!l) { this.last = { x, y, r, cone }; this.lastFlow = flow; return; } // erster Punkt: noch nichts malen
     const dx = x - l.x, dy = y - l.y, len = Math.hypot(dx, dy);
     this.lastFlow = flow;
     if (len < 0.25) { // Verweilen: Farbe sammelt sich als Scheibe
       this.still++;
       if (this.still <= this.dwellFrames) return;
-      this.out({ ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: r, r1: r, flow, color: this.color, angle, aspect });
-      this.last = { x: l.x, y: l.y, r };
+      this.out({ ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: r, r1: r, flow, color: this.color, angle, aspect, ...this.coneFields(cone, cone) });
+      this.last = { x: l.x, y: l.y, r, cone };
       return;
     }
     this.still = 0;
     this.out({
       ax: l.x, ay: l.y, bx: x, by: y, r0: l.r, r1: r, flow, color: this.color, angle, aspect,
-      prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len,
+      prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len, ...this.coneFields(l.cone, cone),
     });
     this.dir = { dx: dx / len, dy: dy / len, len };
-    this.last = { x, y, r };
+    this.last = { x, y, r, cone };
     this.moved = true;
   }
 
@@ -338,6 +393,7 @@ export class Stroke {
     if (!l) return;
     this.out({
       ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: l.r, r1: l.r, flow: this.lastFlow, color: this.color, angle: this.angle, aspect: this.aspect,
+      ...this.coneFields(l.cone, l.cone),
       ...(this.moved ? { prevDx: this.dir.dx, prevDy: this.dir.dy, prevLen: this.dir.len } : {}),
     });
     this.last = null;

@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
 import type { Segment, SegmentPainter } from './painter';
 
-/** Gespeicherte Werte je Segment: ax ay bx by r0 r1 flow | r g b | prevDx prevDy prevLen | angle aspect | seed soft grain */
-export const STRIDE = 18;
+/** Gespeicherte Werte je Segment: ax ay bx by r0 r1 flow | r g b | prevDx prevDy prevLen | angle aspect | seed soft grain | Kegel: poseA(3) poseB(3) beta reach */
+export const STRIDE = 26;
 
 interface Entry { id: number; group: number; kind: 'paint' | 'clear'; data: Float32Array }
 
@@ -37,7 +37,8 @@ export class PaintHistory {
     const o = this.open.get(id);
     if (!o) return;
     o.data.push(s.ax, s.ay, s.bx, s.by, s.r0, s.r1, s.flow, s.color.r, s.color.g, s.color.b,
-      s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, s.angle ?? 0, s.aspect ?? 1, this.painter.lastSeed, soft, grain);
+      s.prevDx ?? 0, s.prevDy ?? 0, s.prevLen ?? 0, s.angle ?? 0, s.aspect ?? 1, this.painter.lastSeed, soft, grain,
+      ...(s.poseA ?? [0, 0, 0]), ...(s.poseB ?? s.poseA ?? [0, 0, 0]), s.beta ?? 0, s.reach ?? 0);
   }
 
   /** Strich abschließen und ins Protokoll aufnehmen (löscht den Redo-Stapel). */
@@ -127,6 +128,7 @@ export class PaintHistory {
         p.add({
           ax: d[i], ay: d[i + 1], bx: d[i + 2], by: d[i + 3], r0: d[i + 4], r1: d[i + 5], flow: d[i + 6], color,
           prevDx: d[i + 10], prevDy: d[i + 11], prevLen: d[i + 12], angle: d[i + 13], aspect: d[i + 14], seed: d[i + 15],
+          ...(d[i + 24] > 0 ? { poseA: [d[i + 18], d[i + 19], d[i + 20]], poseB: [d[i + 21], d[i + 22], d[i + 23]], beta: d[i + 24], reach: d[i + 25] } : {}),
         });
       }
     }
