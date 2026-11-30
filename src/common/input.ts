@@ -9,7 +9,11 @@ export class Hand {
   gripPos = new THREE.Vector3();
   gripQuat = new THREE.Quaternion();
   rayQuat = new THREE.Quaternion();         // Orientierung des Zielstrahls (Roll um die Strahlachse)
-  trigger = 0;                              // analog 0..1
+  trigger = 0;                              // analog 0..1 (nach Erfassung durch die UI, siehe resolveCapture)
+  rawTrigger = 0;                           // unverändert vom Gerät, für die UI selbst
+  /** Von der UI pro Frame gesetzt, solange der Strahl auf einem Menü liegt: der Trigger gehört dann dem Menü. */
+  captured = false;
+  private hold = false;
   squeeze = 0;
   a = false;                                // A (rechts) bzw. X (links)
   b = false;                                // B (rechts) bzw. Y (links)
@@ -17,6 +21,16 @@ export class Hand {
   stickX = 0;
   stickY = 0;
   private prev: Record<Btn, boolean> = { trigger: false, squeeze: false, a: false, b: false, stick: false };
+
+  /**
+   * Trigger an die UI abgeben: Solange `captured` gilt, sieht der Rest der App Trigger 0. Wird der Strahl vom Menü weggeführt, während
+   * der Trigger noch gedrückt ist, bleibt er gesperrt bis zum Loslassen (sonst würde dort sofort gesprüht oder ein Punkt gesetzt).
+   */
+  resolveCapture(): void {
+    if (this.captured && this.rawTrigger > 0.5) this.hold = true;
+    if (this.rawTrigger < 0.2) this.hold = false;
+    this.trigger = this.captured || this.hold ? 0 : this.rawTrigger;
+  }
 
   held(k: Btn): boolean { return this.cur(k); }
   pressed(k: Btn): boolean { return this.cur(k) && !this.prev[k]; }
@@ -83,8 +97,13 @@ export class Input {
   controller(i: number): THREE.Group { return this.controllers[i]; }
 
   update(): void {
+    this.left.captured = false; this.right.captured = false;
     if (this.renderer.xr.isPresenting) this.updateXR(); else this.updateDesktop();
+    this.left.rawTrigger = this.left.trigger; this.right.rawTrigger = this.right.trigger;
   }
+
+  /** Nach der UI-Aktualisierung aufrufen, vor der Spike-Logik. */
+  resolveCapture(): void { this.left.resolveCapture(); this.right.resolveCapture(); }
 
   endFrame(): void { this.left.endFrame(); this.right.endFrame(); }
 
