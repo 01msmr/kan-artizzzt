@@ -86,4 +86,19 @@ describe('CanState Druck und Schütteln', () => {
     const c = new CanState('blue', 'fan', 123, 0.4);
     expect(CanState.fromJSON(JSON.parse(JSON.stringify(c)))).toEqual(c);
   });
+
+  it('Farbreste an der Düse wachsen mit der gesprühten Menge (ca. 8 ml deckend), frische Dose ist sauber', () => {
+    const c = new CanState('red');
+    expect(c.residue).toBe(0);
+    c.volumeMl = 396; expect(c.residue).toBeCloseTo(0.5, 6);
+    c.volumeMl = 390; expect(c.residue).toBe(1);
+    c.volumeMl = 100; expect(c.residue).toBe(1);                    // bleibt bei 1
+  });
+
+  it('opened: neue Dose ist zu, wird mit JSON erhalten', () => {
+    const c = new CanState('red');
+    expect(c.opened).toBe(false);
+    c.opened = true;
+    expect(CanState.fromJSON(JSON.parse(JSON.stringify(c))).opened).toBe(true);
+  });
 });

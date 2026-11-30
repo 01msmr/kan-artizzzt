@@ -47,6 +47,8 @@ export interface SprayTick {
 export class CanState {
   /** Wie gut die Dose durchgemischt ist (0..1). */
   shaken: number;
+  /** Schon einmal aus dem Regal genommen: Die Schutzkappe ist dann dauerhaft ab (auch wenn die Dose zurückgestellt wird). */
+  opened = false;
 
   constructor(
     readonly colorId: string,
@@ -59,6 +61,8 @@ export class CanState {
 
   get fraction(): number { return Math.max(0, this.volumeMl / CAN_CAPACITY_ML); }
   get empty(): boolean { return this.volumeMl <= 0; }
+  /** Farbreste an der Düse (0..1): wächst mit der gesprühten Menge, nach ca. 8 ml deckend. */
+  get residue(): number { return Math.min(1, Math.max(0, (CAN_CAPACITY_ML - this.volumeMl) / 8)); }
 
   /** Controller-Beschleunigung (m/s²) → Durchmischung. Hartes Schütteln füllt in ~1,3 s. */
   shake(accelMps2: number, dt: number): void {
@@ -93,8 +97,10 @@ export class CanState {
     return CAN_CAPACITY_ML / (capById(capId).mlPerSec * consumptionScale);
   }
 
-  toJSON() { return { colorId: this.colorId, capId: this.capId, volumeMl: this.volumeMl, shaken: this.shaken }; }
-  static fromJSON(j: { colorId: string; capId: string; volumeMl: number; shaken: number }): CanState {
-    return new CanState(j.colorId, j.capId, j.volumeMl, j.shaken);
+  toJSON() { return { colorId: this.colorId, capId: this.capId, volumeMl: this.volumeMl, shaken: this.shaken, opened: this.opened }; }
+  static fromJSON(j: { colorId: string; capId: string; volumeMl: number; shaken: number; opened?: boolean }): CanState {
+    const c = new CanState(j.colorId, j.capId, j.volumeMl, j.shaken);
+    c.opened = !!j.opened;
+    return c;
   }
 }

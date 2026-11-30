@@ -41,6 +41,9 @@ export class App {
   /** Welcher Tab am Handgelenk gezeigt wird (linkes X wechselt). */
   tab: 'menu' | 'log' = 'menu';
   wristVisible = false;
+  /** Spikes verbergen den Zielstrahl (z. B. wenn die Hand eine Dose hält); am Menü bleibt er sichtbar. */
+  rayHidden = false;
+  private rayObjs: THREE.Object3D[] = [];
   private logVisible = false;
   private menuTrigPrev = false;
 
@@ -143,8 +146,9 @@ export class App {
     const c = this.input.controller(i);
     const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]);
     const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 }));
-    c.add(line);
-    c.add(new THREE.Mesh(new THREE.SphereGeometry(0.004), new THREE.MeshBasicMaterial({ color: 0xff3366 })));
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.004), new THREE.MeshBasicMaterial({ color: 0xff3366 }));
+    c.add(line); c.add(dot);
+    this.rayObjs.push(line, dot);
   }
 
   async start(): Promise<void> {
@@ -163,6 +167,7 @@ export class App {
     this.input.update();
     this.updateMenu();
     this.input.resolveCapture();
+    for (const o of this.rayObjs) o.visible = !this.rayHidden || this.wristVisible;
     const cam = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
     cam.updateMatrixWorld();
     this.sfx.setListener(cam.matrixWorld.elements);
