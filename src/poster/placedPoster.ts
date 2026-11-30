@@ -88,6 +88,7 @@ export class PlacedPoster {
     this.pxPerM = Math.min(MAX_PX_PER_M, MAX_TEX / Math.max(width, height));
     this.paint?.dispose();     // gibt auch den Painter frei
     this.painter = new SegmentPainter(this.renderer, Math.max(16, Math.round(width * this.pxPerM)), Math.max(16, Math.round(height * this.pxPerM)));
+    this.painter.pxPerM = this.pxPerM;
     this.paint = new PaintSession(this.painter, this.pxPerM);
     const mat = (this.paintMesh.material) as THREE.MeshBasicMaterial;
     mat.map = this.painter.rt.texture;
