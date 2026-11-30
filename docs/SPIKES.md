@@ -119,6 +119,13 @@ Ton (`tests/e2e/sfx.test.ts`): Klangerzeugung offline gerendert und gemessen (Pe
 Kegel-Pinsel (`tests/e2e/cone.test.ts`, `src/common/cone.test.ts`, `tests/e2e/m1.test.ts`), **auch flache Winkel 30°, 20°, 10° zur Wand** für Skinny, Standard und Fat (Pixel) sowie mit dem Controller (simulierte Quest): Fleckkanten gegen die Formeln h·tan(α∓β), nahe Kante schärfer und dichter, offener Kegelschnitt, gleichmäßige Striche ohne Nähte trotz großem asymmetrischem Fleck, Undo pixelgleich, Controller-Neigung in der simulierten Quest.
 Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): pixelgleiche Wiederherstellung (Körnung, Fan, mehrere Hände), Tiefenbegrenzung mit Checkpoint, Leeren rückgängig, Drips laufen nur nach unten und werden mit ihrem Strich entfernt.
 
+## Sprühen als Tröpfchen (M4–M6)
+- Runde Köpfe sprühen jetzt echte Tröpfchen (D26): Der Rand franst zu Sprenkeln aus, vereinzelte grobe Spritzer, langsame Striche werden dichter, schnelle dünner, aus der Ferne wird es zu Nebel.
+  Fan-Köpfe nutzen vorerst noch das alte Dichtemodell.
+- **Messen auf dem Quest (M4-Log, Zeile „Tröpfchen"):** Tröpfchen je Frame, CPU-Zeit fürs Erzeugen (ms) und GPU-Zeit. Erwartung laut Desktop-Messung: Standard 10 cm ≈ 250 Tröpfchen/0,08 ms, Fat aus 30 cm bis zur Grenze 2.500 Tröpfchen.
+  Zielwerte: CPU < 3 ms pro Hand, GPU < 1 ms. Zu prüfen: Ruckeln beim **Rückgängig/Wiederholen** nach langem Sprühen (alle Tröpfchen werden neu erzeugt). Ist es spürbar: Obergrenze senken, Wiederholen auf mehrere Frames verteilen oder die Tröpfchen im Shader erzeugen.
+- Aussehen prüfen: Körnung auf kurze Distanz, ob Sprühnebel realistisch wirkt, Spritzer zu viele/zu wenige (`DEFAULT_DROPLETS` in `src/common/droplets.ts`: Median, Streuung, Spritzer-Anteil).
+
 ## Marker-Wand, Mappe und Poster abziehen (M4, XR)
 - **Leere Hand = dicker Marker** (10 mm Strichbreite, Spitze 10 cm vor dem Controller). Er zeichnet nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist und nur innerhalb der Felder (nie auf das Poster). Desktop: Maus auf der Wandebene.
 - **Marker-Wand links vom Poster** (Höhe 1,55 m): drei Felder à 8 cm. Die Füllung ist der Fortschritt (kein Ring), ausgelöst wird erst bei der Schwelle: **Rückgängig/Wiederholen bei 40 %, Speichern bei 80 %**. Danach wird das Feld grün, verblasst und ist wieder frei.

@@ -641,6 +641,8 @@ export class M4Shelf extends M1Placement {
     L.setStatus('Linke Dose', this.describe(this.held.left));
     L.setStatus('Rechte Dose', this.describe(this.held.right));
     L.setStatus('Verbrauch', CONSUMPTION[this.consumptionIdx].name);
+    const pt = this.poster?.painter;
+    if (pt) L.setStatus('Tröpfchen', `${pt.dropletsLastFlush}/Frame · CPU ${pt.dropGenMs.toFixed(2)} ms${pt.hasGpuTimer ? ` · GPU ${pt.gpuMs.toFixed(2)} ms` : ''}`);
     const stock = this.shelf ? (this.shelf.replenish ? 'unbegrenzt' : `${palette.reduce((n, p) => n + this.shelf!.remainingStock(p.id), 0)} Dosen`) : '-';
     L.setStatus('Vorrat', `${stock} · Eimer: ${this.binned}${this.falling.length ? ` · am Boden: ${this.falling.length}` : ''}`);
   }

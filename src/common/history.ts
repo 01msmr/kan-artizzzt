@@ -113,6 +113,8 @@ export class PaintHistory {
   private draw(list: Entry[], target: THREE.WebGLRenderTarget): void {
     const p = this.painter;
     const prevBrush = p.brush;                    // die Wiederholung darf den Pinsel der laufenden Striche nicht verstellen
+    const prevAuto = p.autoTarget;
+    p.autoTarget = target;                        // Zwischen-Flushes (Wechsel Segment/Tröpfchen) gehen ins Wiederholungsziel
     let soft = NaN, grain = NaN;
     const color = { r: 0, g: 0, b: 0 } as unknown as THREE.Color;
     for (const e of list) {
@@ -133,6 +135,7 @@ export class PaintHistory {
       }
     }
     p.flush(target);
+    p.autoTarget = prevAuto;
     p.setBrush(prevBrush.soft, prevBrush.grain);
   }
 }

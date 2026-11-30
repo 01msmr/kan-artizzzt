@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ConeSpec } from './cone';
+import { DEFAULT_DROPLETS, DropletBuffer, generateDroplets, type DropletConfig } from './droplets';
 
 const VERT = /* glsl */ `
 attribute vec4 aSeg;   // Start(x,y), Ende(x,y) in Canvas-Pixeln
@@ -116,6 +117,37 @@ void main() {
   gl_FragColor = vec4(vCol * alpha, alpha);   // premultiplied
 }`;
 
+const VERT_DROP = /* glsl */ `
+attribute vec3 aDrop;   // Mitte (x, y) und Radius in Canvas-Pixeln
+attribute vec3 aDCol;
+uniform vec2 uSize;
+flat varying vec3 vD;
+flat varying vec3 vC;
+void main() {
+  float half_ = max(1.0, aDrop.z + 1.0);
+  vec2 px = aDrop.xy + position.xy * half_;
+  vD = aDrop; vC = aDCol;
+  gl_Position = vec4(px / uSize * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+// Tröpfchen kleiner als ein Pixel verteilen ihre Fläche bilinear auf die Nachbarpixel (Deckung bleibt erhalten, das Korn ist die
+// echte Zufallsstatistik der Tröpfchen); größere sind Scheiben mit Kantenglättung. Dazwischen weicher Übergang.
+const FRAG_DROP = /* glsl */ `
+precision highp float;
+flat varying vec3 vD;
+flat varying vec3 vC;
+void main() {
+  vec2 d = gl_FragCoord.xy - vD.xy;
+  float r = vD.z;
+  float tent = max(0.0, 1.0 - abs(d.x)) * max(0.0, 1.0 - abs(d.y)) * 3.14159265 * r * r;
+  float disc = clamp(r + 0.5 - length(d), 0.0, 1.0);
+  float a = mix(tent, disc, smoothstep(0.35, 0.7, r));
+  if (a <= 0.0) discard;
+  gl_FragColor = vec4(vC * a, a);   // premultiplied
+}`;
+
+const DROP_CHUNK = 32768;
+
 export interface Segment {
   ax: number; ay: number; bx: number; by: number; // Canvas-Pixel
   r0: number; r1: number;                         // Radien in Pixeln
@@ -140,6 +172,24 @@ export class SegmentPainter {
   readonly material: THREE.ShaderMaterial;
   gpuMs = 0;
   segmentsLastFlush = 0;
+  /** Kegel-Striche als Tröpfchen ('droplets', Standard) oder als weiches Dichtefeld ('density', altes Modell). */
+  sprayMode: 'droplets' | 'density' = 'droplets';
+  /** Auflösung des Canvas (Pixel je Meter), für die Tröpfchengrößen. */
+  pxPerM = 1280;
+  droplets: DropletConfig = { ...DEFAULT_DROPLETS };
+  dropletsLastFlush = 0;
+  /** CPU-Zeit (ms), die das Erzeugen der Tröpfchen im letzten Flush gekostet hat (gleitend gemittelt). */
+  dropGenMs = 0;
+  private dropGenAcc = 0;
+  /** Ziel für Zwischen-Flushes beim Wechsel der Zeichenart (Wiederholung zeichnet in ein anderes Ziel als `rt`). */
+  autoTarget: THREE.WebGLRenderTarget | null = null;
+  private dropBuf = new DropletBuffer();
+  private dropRuns: { count: number; r: number; g: number; b: number }[] = [];
+  private dropGeo = new THREE.InstancedBufferGeometry();
+  private dropMat: THREE.ShaderMaterial;
+  private dropScene = new THREE.Scene();
+  private dropA: THREE.InstancedBufferAttribute; private dropC: THREE.InstancedBufferAttribute;
+  private lastKind: 'seg' | 'drop' | null = null;
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private geo = new THREE.InstancedBufferGeometry();
@@ -191,6 +241,23 @@ export class SegmentPainter {
     mesh.frustumCulled = false;
     this.scene.add(mesh);
 
+    this.dropGeo.setAttribute('position', new THREE.BufferAttribute(corner, 3));
+    this.dropGeo.setIndex([0, 1, 2, 0, 2, 3]);
+    this.dropA = new THREE.InstancedBufferAttribute(new Float32Array(DROP_CHUNK * 3), 3); this.dropA.setUsage(THREE.DynamicDrawUsage);
+    this.dropC = new THREE.InstancedBufferAttribute(new Float32Array(DROP_CHUNK * 3), 3); this.dropC.setUsage(THREE.DynamicDrawUsage);
+    this.dropGeo.setAttribute('aDrop', this.dropA); this.dropGeo.setAttribute('aDCol', this.dropC);
+    this.dropMat = new THREE.ShaderMaterial({
+      vertexShader: VERT_DROP, fragmentShader: FRAG_DROP,
+      uniforms: { uSize: { value: new THREE.Vector2(width, height) } },
+      transparent: true, depthTest: false, depthWrite: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    });
+    const dmesh = new THREE.Mesh(this.dropGeo, this.dropMat);
+    dmesh.frustumCulled = false;
+    this.dropScene.add(dmesh);
+
     const gl = renderer.getContext() as WebGL2RenderingContext;
     this.timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     this.clear();
@@ -200,10 +267,14 @@ export class SegmentPainter {
     this.rt.dispose();
     this.geo.dispose();
     this.material.dispose();
+    this.dropGeo.dispose();
+    this.dropMat.dispose();
   }
 
   get hasGpuTimer(): boolean { return !!this.timer; }
   get pending(): number { return this.count; }
+  /** Anhängige Tröpfchen (noch nicht gezeichnet). */
+  get pendingDroplets(): number { return this.dropBuf.count; }
 
   /** Neues, leeres Ziel mit denselben Eigenschaften (z. B. Checkpoint für Undo). */
   createTarget(): THREE.WebGLRenderTarget {
@@ -226,7 +297,7 @@ export class SegmentPainter {
     r.clear(true, false, false);
     r.setRenderTarget(prevRT);
     r.setClearColor(prevColor, prevAlpha);
-    if (target === this.rt) this.count = 0;
+    if (target === this.rt) { this.count = 0; this.dropBuf.clear(); this.dropRuns.length = 0; this.lastKind = null; }
   }
 
   /** Pixel aus einem anderen Ziel gleicher Größe übernehmen (ohne Blending), z. B. Checkpoint → Canvas. */
@@ -253,7 +324,9 @@ export class SegmentPainter {
   }
 
   add(s: Segment): boolean {
+    if ((s.beta ?? 0) > 0 && this.sprayMode === 'droplets') return this.addDroplets(s);
     if (this.count >= this.maxSegments) return false;
+    this.switchKind('seg');
     const i = this.count++;
     this.seg.set([s.ax, s.ay, s.bx, s.by], i * 4);
     const seed = s.seed ?? this.seed++ % 1024;
@@ -265,6 +338,31 @@ export class SegmentPainter {
     this.poseA.set(s.poseA ?? [0, 0, 0], i * 3);
     this.poseB.set(s.poseB ?? s.poseA ?? [0, 0, 0], i * 3);
     this.coneArr.set([s.beta ?? 0, s.reach ?? 0], i * 2);
+    return true;
+  }
+
+  /** Zeichenart gewechselt: Anhängiges der anderen Art vorher zeichnen, damit die Reihenfolge der Striche stimmt. */
+  private switchKind(kind: 'seg' | 'drop'): void {
+    if (this.lastKind && this.lastKind !== kind && (this.count > 0 || this.dropBuf.count > 0)) this.flush(this.autoTarget ?? this.rt);
+    this.lastKind = kind;
+  }
+
+  /** Kegel-Segment als Tröpfchen (CPU, deterministisch aus dem Seed). */
+  private addDroplets(s: Segment): boolean {
+    this.switchKind('drop');
+    const seed = s.seed ?? this.seed++ % 1024;
+    this.lastSeed = seed;
+    const pa = s.poseA ?? [0, 0, 0], pb = s.poseB ?? pa;
+    const before = this.dropBuf.count;
+    const t0 = performance.now();
+    generateDroplets({
+      ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, poseA: pa, poseB: pb, beta: s.beta ?? 0, reach: s.reach ?? 0, flow: s.flow,
+      soft: this.material.uniforms.uSoft.value, seed, pxPerM: this.pxPerM,
+    }, this.droplets, this.dropBuf);
+    this.dropGenAcc += performance.now() - t0;
+    const n = this.dropBuf.count - before;
+    if (n > 0) this.dropRuns.push({ count: n, r: s.color.r, g: s.color.g, b: s.color.b });
+    if (this.dropBuf.count > 400000) this.flush(this.autoTarget ?? this.rt);      // Speicher bei langen Wiederholungen begrenzen
     return true;
   }
 
@@ -280,6 +378,8 @@ export class SegmentPainter {
   /** Zeichnet alle gesammelten Segmente. Vor dem Haupt-Render aufrufen (auch innerhalb einer XR-Session). */
   flush(target: THREE.WebGLRenderTarget = this.rt): void {
     this.collectTimer();
+    this.lastKind = null;
+    if (this.dropBuf.count > 0) this.flushDroplets(target);
     if (this.count === 0) { this.segmentsLastFlush = 0; return; }
     for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.count * a.itemSize); a.needsUpdate = true; }
     this.geo.instanceCount = this.count;
@@ -306,6 +406,44 @@ export class SegmentPainter {
     r.xr.enabled = xrWas;
     this.segmentsLastFlush = this.count;
     this.count = 0;
+  }
+
+  /** Tröpfchen in Blöcken zeichnen (Reihenfolge wie erzeugt). */
+  private flushDroplets(target: THREE.WebGLRenderTarget): void {
+    const buf = this.dropBuf, total = buf.count;
+    const r = this.renderer;
+    const xrWas = r.xr.enabled, autoClear = r.autoClear, prevRT = r.getRenderTarget();
+    r.xr.enabled = false; r.autoClear = false;
+    r.setRenderTarget(target);
+    let q: any = null;
+    if (this.timer) {
+      const gl = r.getContext() as WebGL2RenderingContext;
+      q = gl.createQuery();
+      gl.beginQuery(this.timer.TIME_ELAPSED_EXT, q);
+    }
+    let run = 0, inRun = 0;
+    const A = this.dropA.array as Float32Array, C = this.dropC.array as Float32Array;
+    for (let start = 0; start < total; start += DROP_CHUNK) {
+      const n = Math.min(DROP_CHUNK, total - start);
+      A.set(buf.data.subarray(start * 3, (start + n) * 3), 0);
+      for (let i = 0; i < n; i++) {
+        while (inRun >= this.dropRuns[run].count) { run++; inRun = 0; }
+        const c = this.dropRuns[run];
+        C[i * 3] = c.r; C[i * 3 + 1] = c.g; C[i * 3 + 2] = c.b;
+        inRun++;
+      }
+      for (const a of [this.dropA, this.dropC]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * 3); a.needsUpdate = true; }
+      this.dropGeo.instanceCount = n;
+      r.render(this.dropScene, this.cam);
+    }
+    if (q) {
+      (r.getContext() as WebGL2RenderingContext).endQuery(this.timer.TIME_ELAPSED_EXT);
+      this.queries.push(q);
+    }
+    r.setRenderTarget(prevRT); r.autoClear = autoClear; r.xr.enabled = xrWas;
+    this.dropletsLastFlush = total;
+    this.dropGenMs = this.dropGenMs * 0.9 + this.dropGenAcc * 0.1; this.dropGenAcc = 0;
+    buf.clear(); this.dropRuns.length = 0;
   }
 
   private collectTimer(): void {
@@ -338,6 +476,7 @@ export class Stroke {
   private still = 0;
   private angle = 0;
   private aspect = 1;
+  private coneOut = false;
 
   /**
    * dwellFrames: So viele Frames ohne Bewegung vergehen, bevor Verweilen Farbe sammelt. Bei Controllerpose 0 (jeder Frame
@@ -346,7 +485,10 @@ export class Stroke {
   /** `emit`: eigener Empfänger für die Segmente (z. B. Strichprotokoll). Standard: direkt in den Painter. */
   constructor(readonly painter: SegmentPainter, public color: THREE.Color, private dwellFrames = 0, public emit?: (s: Segment) => void) {}
 
-  private out(s: Segment): void { if (this.emit) this.emit(s); else this.painter.add(s); }
+  private out(s: Segment): void {
+    if ((s.beta ?? 0) > 0) this.coneOut = true;
+    if (this.emit) this.emit(s); else this.painter.add(s);
+  }
 
   get active(): boolean { return this.last !== null; }
 
@@ -391,6 +533,9 @@ export class Stroke {
   end(): void {
     const l = this.last;
     if (!l) return;
+    // Tröpfchen brauchen keine Endkappe (kein Gelenk): nur ein einzelner Tupfer ohne vorheriges Segment wird noch gesprüht
+    const droplets = !!l.cone && this.painter.sprayMode === 'droplets';
+    if (droplets && this.coneOut) { this.last = null; this.moved = false; this.dir = { dx: 0, dy: 0, len: 0 }; this.coneOut = false; return; }
     this.out({
       ax: l.x, ay: l.y, bx: l.x, by: l.y, r0: l.r, r1: l.r, flow: this.lastFlow, color: this.color, angle: this.angle, aspect: this.aspect,
       ...this.coneFields(l.cone, l.cone),
@@ -398,6 +543,7 @@ export class Stroke {
     });
     this.last = null;
     this.moved = false;
+    this.coneOut = false;
     this.dir = { dx: 0, dy: 0, len: 0 };
   }
 }
