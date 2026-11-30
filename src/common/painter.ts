@@ -178,6 +178,9 @@ export class SegmentPainter {
   pxPerM = 1280;
   droplets: DropletConfig = { ...DEFAULT_DROPLETS };
   dropletsLastFlush = 0;
+  /** CPU-Zeit (ms), die das Erzeugen der Tröpfchen im letzten Flush gekostet hat (gleitend gemittelt). */
+  dropGenMs = 0;
+  private dropGenAcc = 0;
   /** Ziel für Zwischen-Flushes beim Wechsel der Zeichenart (Wiederholung zeichnet in ein anderes Ziel als `rt`). */
   autoTarget: THREE.WebGLRenderTarget | null = null;
   private dropBuf = new DropletBuffer();
@@ -351,10 +354,12 @@ export class SegmentPainter {
     this.lastSeed = seed;
     const pa = s.poseA ?? [0, 0, 0], pb = s.poseB ?? pa;
     const before = this.dropBuf.count;
+    const t0 = performance.now();
     generateDroplets({
       ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, poseA: pa, poseB: pb, beta: s.beta ?? 0, reach: s.reach ?? 0, flow: s.flow,
       soft: this.material.uniforms.uSoft.value, seed, pxPerM: this.pxPerM,
     }, this.droplets, this.dropBuf);
+    this.dropGenAcc += performance.now() - t0;
     const n = this.dropBuf.count - before;
     if (n > 0) this.dropRuns.push({ count: n, r: s.color.r, g: s.color.g, b: s.color.b });
     if (this.dropBuf.count > 400000) this.flush(this.autoTarget ?? this.rt);      // Speicher bei langen Wiederholungen begrenzen
@@ -437,6 +442,7 @@ export class SegmentPainter {
     }
     r.setRenderTarget(prevRT); r.autoClear = autoClear; r.xr.enabled = xrWas;
     this.dropletsLastFlush = total;
+    this.dropGenMs = this.dropGenMs * 0.9 + this.dropGenAcc * 0.1; this.dropGenAcc = 0;
     buf.clear(); this.dropRuns.length = 0;
   }
 

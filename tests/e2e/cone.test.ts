@@ -16,7 +16,7 @@ interface Pose { alpha: number; dir: [number, number]; h: number; beta: number }
 function dot(pose: Pose, soft = 0.1, flow = 0.5): Promise<number[]> {
   return page.evaluate(({ pose, soft, flow }) => {
     const k = (window as any).__kan; const app = k.app;
-    const painter = new k.painter.SegmentPainter(app.renderer, 512, 512);
+    const painter = new k.painter.SegmentPainter(app.renderer, 512, 512); painter.sprayMode = 'density';
     painter.setBrush(soft, 0);
     const st = new k.painter.Stroke(painter, { r: 1, g: 1, b: 1 });
     const s = Math.sin(pose.alpha);
@@ -122,7 +122,7 @@ describe('Kegel-Pinsel: Striche', () => {
   function stroke(alpha: number, soft = 0.4): Promise<{ [dx: string]: number[] }> {
     return page.evaluate(({ alpha, soft }) => {
       const k = (window as any).__kan; const app = k.app;
-      const painter = new k.painter.SegmentPainter(app.renderer, 512, 512);
+      const painter = new k.painter.SegmentPainter(app.renderer, 512, 512); painter.sprayMode = 'density';
       painter.setBrush(soft, 0);
       const st = new k.painter.Stroke(painter, { r: 1, g: 1, b: 1 });
       const spec = { pose: { ax: Math.sin(alpha), ay: 0, h: 120 }, beta: 0.12, reach: 300 };
@@ -189,7 +189,7 @@ describe('Kegel-Pinsel: flache Winkel (30°, 20°, 10° zur Wand)', () => {
     return page.evaluate(({ wallDeg, coneDeg, H, FLOW }) => {
       const k = (window as any).__kan; const app = k.app;
       const alpha = ((90 - wallDeg) * Math.PI) / 180;
-      const painter = new k.painter.SegmentPainter(app.renderer, 512, 512); painter.setBrush(0.1, 0);
+      const painter = new k.painter.SegmentPainter(app.renderer, 512, 512); painter.sprayMode = 'density'; painter.setBrush(0.1, 0);
       const st = new k.painter.Stroke(painter, { r: 1, g: 1, b: 1 });
       const spec = k.cone.coneSpec({ ax: Math.sin(alpha), ay: 0, h: H }, coneDeg, 1280);
       st.extend(256, 256, 1, FLOW, 0, 1, spec); st.end(); painter.flush();
