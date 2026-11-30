@@ -220,7 +220,7 @@ export const renderSpray = (v: SprayVoice, seconds = 1) =>
 export const renderRattle = (v: RattleVoice, seconds = 1, seed = 5) =>
   offline(seconds, (ctx, dest) => {
     const r = lcg(seed);
-    for (const t of rattleTimes(v.intensity, seconds - 0.05, r)) scheduleRattleBurst(ctx, dest, t, v.fill, 0.5 * (0.5 + 0.5 * r()) , r() * 1.5);
+    for (const t of rattleTimes(v.intensity, seconds - 0.05, r)) scheduleRattleBurst(ctx, dest, t, v.fill, 0.9 * (0.5 + 0.5 * r()) , r() * 1.5);
   });
 
 // ---------------------------------------------------------------- Wiedergabe
@@ -304,7 +304,7 @@ export class WebAudioSfx implements Sfx {
         d -= 1;
         let dest: AudioNode = this.master;
         if (v.pos) { const p = this.panner(v.pos); p.connect(this.master); dest = p; }
-        scheduleRattleBurst(ctx, dest, ctx.currentTime + this.rng() * 0.02, v.fill, 0.5 * (0.5 + 0.5 * this.rng()), this.rng() * 1.5);
+        scheduleRattleBurst(ctx, dest, ctx.currentTime + this.rng() * 0.02, v.fill, 0.9 * (0.5 + 0.5 * this.rng()), this.rng() * 1.5);
       }
       this.debt.set(key, d);
     }

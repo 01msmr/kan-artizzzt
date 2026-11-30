@@ -37,6 +37,12 @@ export const grab = async (page: Page, hand: Hand, id: string) => {
   await moveTo(page, hand, w);
   await ctl(page, hand, 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
 };
+/** Dose ablegen: Grip erst loslassen (die Dose bleibt in der Hand), dann erneut drücken. */
+export const drop = async (page: Page, hand: Hand) => {
+  await ctl(page, hand, 'updateButtonValue', 'squeeze', 0); await frames(page, 2);
+  await ctl(page, hand, 'updateButtonValue', 'squeeze', 1); await frames(page, 3);
+  await ctl(page, hand, 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+};
 export const alphaAt = (page: Page, u: number, v: number) => page.evaluate(([uu, vv]) => {
   const k = (window as any).__kan; const p = k.spike.poster.painter; const buf = new Uint8Array(p.width * p.height * 4);
   k.app.renderer.readRenderTargetPixels(p.rt, 0, 0, p.width, p.height, buf);

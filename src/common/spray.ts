@@ -1,3 +1,5 @@
+import { APEX_BACK_M } from './cone';
+
 /** Minimales Spraymodell für die Spikes. Das echte Modell kommt in M2/M3 (docs/PLAN.md, Abschnitt 6/7). */
 export interface Cap {
   name: string;
@@ -20,8 +22,8 @@ export interface SprayParams {
 
 export function computeSpray(distM: number, cap: Cap, trigger: number, dt: number): SprayParams {
   const d = Math.min(Math.max(distM, 0.02), 1.0);
-  const radiusM = Math.tan((cap.coneDeg * Math.PI) / 360) * d;
-  const falloff = 1 / (1 + Math.pow(d / 0.25, 2)); // ~1/d² jenseits von ~25 cm
-  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 2);
+  const radiusM = Math.tan((cap.coneDeg * Math.PI) / 360) * (d + APEX_BACK_M);
+  const falloff = 1 / (1 + d / 0.15); // invers linear mit dem Abstand
+  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 6);
   return { radiusM, flow };
 }

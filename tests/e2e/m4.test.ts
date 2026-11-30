@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { frames, logText, startEnv, stopEnv, trigger, type Env } from './helpers';
-import { alphaAt, binWorld, ctl, grab, heldInfo, moveTo, near, setup as setupShelf, slotWorld, type Hand, type V } from './shelfHelpers';
+import { alphaAt, binWorld, ctl, drop, grab, heldInfo, moveTo, near, setup as setupShelf, slotWorld, type Hand, type V } from './shelfHelpers';
 
 let env: Env;
 beforeAll(async () => { env = await startEnv(); });
@@ -28,7 +28,7 @@ describe('M4 Wandregal', () => {
     expect(await page.evaluate(() => (window as any).__kan.spike.shelf.slot('can-red').can)).toBeNull();
     // am Slot loslassen → zurück ins Regal (dieselbe angebrochene Dose)
     await page.evaluate(() => { const h = (window as any).__kan.spike.held.right.can; h.volumeMl = 123; });
-    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+    await drop(page, 'right');
     expect(await heldInfo(page, 'right')).toBeNull();
     const back = await page.evaluate(() => (window as any).__kan.spike.shelf.slot('can-red').can?.volumeMl);
     expect(back).toBe(123);
@@ -50,7 +50,7 @@ describe('M4 Wandregal', () => {
 
     // Dose zurückstellen, blaue greifen und woanders sprühen
     const w = await slotWorld(page, 'can-red');
-    await moveTo(page, 'right', w); await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+    await moveTo(page, 'right', w); await drop(page, 'right');
     await grab(page, 'right', 'can-blue');
     await page.evaluate(() => { (window as any).__kan.spike.held.right.can.shaken = 1; });
     await moveTo(page, 'right', [0.3, 1.2, -4.2], [0.3, 1.2, -4.5]);
@@ -79,7 +79,7 @@ describe('M4 Wandregal', () => {
     // in den Eimer
     const bin = await binWorld(page);
     await moveTo(page, 'right', bin);
-    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+    await drop(page, 'right');
     expect(await page.evaluate(() => (window as any).__kan.spike.binned)).toBe(1);
     expect(await heldInfo(page, 'right')).toBeNull();
   });
@@ -88,7 +88,7 @@ describe('M4 Wandregal', () => {
     const { page } = await setupShelf(env);
     await grab(page, 'right', 'can-yellow');
     await moveTo(page, 'right', [0, 1.5, -2]);
-    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+    await drop(page, 'right');
     expect(await page.evaluate(() => (window as any).__kan.spike.falling.length)).toBe(1);
     await frames(page, 20);
     const y = await page.evaluate(() => (window as any).__kan.spike.falling[0]?.pos.y ?? 99);

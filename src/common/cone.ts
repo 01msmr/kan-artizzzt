@@ -57,12 +57,19 @@ export function coneReach(pose: ConePose, beta: number, pxPerM: number): number 
  * Düsenpose aus einem Strahl (Weltkoordinaten) und dem Poster. Der Strahl muss auf die Wand zeigen.
  * Der Abstand zur Wand wird in Pixel umgerechnet (pxPerM), die Richtung in Canvas-Komponenten.
  */
-export function poseFromRay(origin: Vec3, dir: Vec3, rect: PosterRect, pxPerM: number): ConePose | null {
+export function poseFromRay(origin: Vec3, dir: Vec3, rect: PosterRect, pxPerM: number, apexBackM = 0): ConePose | null {
   const h = dot(sub(origin, rect.center), rect.normal);               // Höhe über der Wand in Metern
   const toWall = dot(dir, rect.normal);                               // < 0: Strahl zeigt zur Wand
   if (h <= 0 || toWall >= 0) return null;
-  return { ax: dot(dir, rect.right), ay: dot(dir, rect.up), h: h * pxPerM };
+  // Scheitel des Kegels apexBackM hinter der Düse auf der Achse: Der Strahl hat schon an der Düse Breite (Treffpunkt der Achse bleibt gleich).
+  return { ax: dot(dir, rect.right), ay: dot(dir, rect.up), h: (h - toWall * apexBackM) * pxPerM };
 }
+
+/**
+ * Abstand des virtuellen Kegelscheitels hinter der Düsenöffnung (Meter). Eine echte Dose sprüht auch direkt vor der Düse keinen Punkt:
+ * der dünnste Kopf (Skinny, 6°) gibt dort schon einen Strich von ca. 13 mm, bei normalem Abstand (15–25 cm) ca. 3 cm.
+ */
+export const APEX_BACK_M = 0.13;
 
 export function coneSpec(pose: ConePose, coneDeg: number, pxPerM: number): ConeSpec {
   const beta = (coneDeg * Math.PI) / 360;
