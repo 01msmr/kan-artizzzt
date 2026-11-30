@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import type { App } from '../common/app';
 import { APEX_BACK_M, coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
 import { computeSpray } from '../common/spray';
@@ -148,6 +149,9 @@ export class M4Shelf extends M1Placement {
   private quickLatch: Record<Side, boolean> = { left: false, right: false };
   private lastReport2 = 0;
   private sceneRef!: THREE.Scene;
+  /** Testsetting: zeigt für die Hand mit der Dose die Lage des echten Controllers (Modell, Achsen, Zielstrahl, Griffachse, Sprührichtung). */
+  showController = new URLSearchParams(location.search).has('ctrl');
+  private gizmo: Record<Side, THREE.Group | null> = { left: null, right: null };
 
   init(app: App): void {
     super.init(app);
@@ -613,8 +617,38 @@ export class M4Shelf extends M1Placement {
       { id: 'consumption', kind: 'cycle', label: 'Verbrauch', value: CONSUMPTION[this.consumptionIdx].name, onPress: () => { this.consumptionIdx = (this.consumptionIdx + 1) % CONSUMPTION.length; } },
       { id: 'stencil', kind: 'cycle', label: 'Schablone', value: stencilAt(this.stencilIdx)?.name ?? 'keine (Marker)', onPress: () => this.cycleStencil(app, 1) },
       { id: 'unpin', kind: 'button', label: 'Schablonen abnehmen', enabled: this.pinned.length > 0, onPress: () => this.clearPinned(app) },
+      { id: 'ctrl', kind: 'toggle', label: 'Controller anzeigen (Test)', value: this.showController, onPress: () => { this.showController = !this.showController; } },
       { id: 'scarcity', kind: 'toggle', label: 'Knappheit', value: this.scarcity, onPress: () => { this.scarcity = !this.scarcity; if (poster) this.buildShelf(poster); } },
     ];
+  }
+
+  /** Controller-Anzeige (Testsetting): nur an der aktiven Hand mit Dose. Grip-Achsen x rot, y grün, z blau; weiß = Zielstrahl, gelb = Dosenachse, magenta = Sprührichtung. */
+  private updateGizmo(app: App): void {
+    for (const side of ['left', 'right'] as Side[]) {
+      const held = this.held[side], h = this.hand(app, side);
+      const on = this.showController && !!held && h.valid && app.renderer.xr.isPresenting;
+      let g = this.gizmo[side];
+      if (!on) { if (g) g.visible = false; continue; }
+      if (!g) {
+        g = new THREE.Group();
+        const line = (c: number) => { const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]), new THREE.LineBasicMaterial({ color: c, depthTest: false })); l.renderOrder = 999; return l; };
+        const grip = new THREE.Group(); grip.name = 'grip';
+        grip.add(new THREE.AxesHelper(0.1));
+        try { grip.add(new XRControllerModelFactory().createControllerModel(app.input.grip(side === 'left' ? 0 : 1))); } catch { /* Modell optional */ }
+        const ray = line(0xffffff), axis = line(0xffd600), spray = line(0xff00ff);
+        ray.name = 'ray'; axis.name = 'axis'; spray.name = 'spray';
+        g.add(grip, ray, axis, spray);
+        this.sceneRef.add(g);
+        this.gizmo[side] = g;
+      }
+      g.visible = true;
+      const grip = g.getObjectByName('grip')!, ray = g.getObjectByName('ray')!, axis = g.getObjectByName('axis')!, spray = g.getObjectByName('spray')!;
+      grip.position.copy(h.gripPos); grip.quaternion.copy(h.gripQuat);
+      ray.position.copy(h.origin); ray.quaternion.copy(h.rayQuat); ray.scale.setScalar(0.3);
+      // Dosenachse: Mesh-Y, Sprührichtung: Düse (ndir) ab der Düsenöffnung
+      axis.position.copy(held!.noz); axis.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0).applyQuaternion(held!.mesh.quaternion)); axis.scale.setScalar(0.15);
+      spray.position.copy(held!.noz); spray.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), held!.ndir); spray.scale.setScalar(0.3);
+    }
   }
 
   private buildShelf(poster: PlacedPoster): void {
@@ -696,6 +730,7 @@ export class M4Shelf extends M1Placement {
     view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x), sides.map((s) => this.capHover[s]).filter((x): x is string => !!x));
     view.sync();
     this.wallView?.sync();
+    this.updateGizmo(app);
     this.report2(app);
   }
 
