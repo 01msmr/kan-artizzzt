@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { App, Spike } from '../common/app';
-import { coneSpec, poseFromRay } from '../common/cone';
+import { APEX_BACK_M, coneSpec, poseFromRay } from '../common/cone';
 import { CAPS, computeSpray } from '../common/spray';
 import { PosterPlacementTool, type PreviewReason } from '../core/placement';
 import { corner, rectFromPoints, type Corner, type PosterRect, type WallHit } from '../core/posterMath';
@@ -443,7 +443,7 @@ export class M1Placement implements Spike {
       const cap = CAPS[1];
       const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
       const sp = computeSpray(dist, cap, h.trigger, dt);
-      const pose = app.renderer.xr.isPresenting ? poseFromRay(o, d, poster.rect, poster.pxPerM) : { ax: 0, ay: 0, h: DESKTOP_DIST * poster.pxPerM };
+      const pose = app.renderer.xr.isPresenting ? poseFromRay(o, d, poster.rect, poster.pxPerM, APEX_BACK_M) : { ax: 0, ay: 0, h: (DESKTOP_DIST + APEX_BACK_M) * poster.pxPerM };
       poster.paint.extend('right', {
         cone: pose ? coneSpec(pose, cap.coneDeg, poster.pxPerM) : undefined,
         x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow: sp.flow, color: 0xe53935,

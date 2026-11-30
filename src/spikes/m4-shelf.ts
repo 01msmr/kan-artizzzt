@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { App } from '../common/app';
-import { coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
+import { APEX_BACK_M, coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
 import { computeSpray } from '../common/spray';
 import { CanState, CAPS, capById } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
@@ -829,6 +829,7 @@ export class M4Shelf extends M1Placement {
       held.accel = held.shake.push(tup(h.gripPos), sdt);
       held.can.shake(held.accel, sdt);
       // Rasseln: Intensität aus der Beschleunigung, Klang nach Füllstand (leer: hell und klingend)
+      if (held.accel > 4) app.input.pulse(h, 0.25 + 0.6 * Math.min(1, (held.accel - 4) / 16), 30);   // Rumble im Takt des Schüttelns
       app.sfx.rattle(side, held.accel > 4 ? { intensity: Math.min(1, (held.accel - 4) / 16), fill: held.can.fraction, pos: [held.pos.x, held.pos.y, held.pos.z] } : null);
     } else if (!xr && pt) {
       const n = this.view!.frame.normal;
@@ -928,7 +929,7 @@ export class M4Shelf extends M1Placement {
     // am Desktop senkrecht in festem Abstand. Der Fan behält vorerst seinen elliptischen Fleck (Sonderfall, folgt).
     let cone: ConeSpec | undefined;
     if (!cap.rollSensitive) {
-      const pose = app.renderer.xr.isPresenting ? poseFromRay(o, d, poster.rect, poster.pxPerM) : { ax: 0, ay: 0, h: DESKTOP_DIST * poster.pxPerM };
+      const pose = app.renderer.xr.isPresenting ? poseFromRay(o, d, poster.rect, poster.pxPerM, APEX_BACK_M) : { ax: 0, ay: 0, h: (DESKTOP_DIST + APEX_BACK_M) * poster.pxPerM };
       if (pose) cone = coneSpec(pose, cap.coneDeg, poster.pxPerM);
     }
     poster.paint.extend(side, {

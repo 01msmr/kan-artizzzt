@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { frames, startEnv, stopEnv, trigger, type Env } from './helpers';
-import { alphaAt, ctl, grab, moveTo, setup, slotWorld } from './shelfHelpers';
+import { alphaAt, ctl, drop, grab, moveTo, setup, slotWorld } from './shelfHelpers';
 
 let env: Env;
 beforeAll(async () => { env = await startEnv(); });
@@ -51,7 +51,7 @@ describe('Dose in der Hand', () => {
     await grab(page, 'right', 'can-red');
     await frames(page, 2);
     expect(await sp<boolean>(page, 'k.app.rayHidden')).toBe(true);
-    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 3);
+    await drop(page, 'right');
     expect(await sp<boolean>(page, 'k.app.rayHidden')).toBe(false);
     await sp(page, 's.poster.lock()'); await frames(page, 3);
     expect(await sp<boolean>(page, 'k.app.rayHidden')).toBe(true);
@@ -75,7 +75,7 @@ describe('Dose in der Hand', () => {
     // Dose zurückstellen: Kappe bleibt ab, Reste bleiben
     const red = await slotWorld(page, 'can-red');
     await moveTo(page, 'right', red);
-    await ctl(page, 'right', 'updateButtonValue', 'squeeze', 0); await frames(page, 4);
+    await drop(page, 'right');
     expect(await sp<boolean>(page, '!s.held.right')).toBe(true);
     const back = await shelfMesh('can-red');
     expect(back.overcap).toBe(false);

@@ -2,7 +2,7 @@
   {
     "id": "skinny",
     "name": "Skinny",
-    "coneDeg": 5,
+    "coneDeg": 6,
     "mlPerSec": 0.3,
     "soft": 0.25,
     "grain": 0.35,
