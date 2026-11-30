@@ -16,6 +16,38 @@ export interface FieldDef {
   threshold: number;
 }
 
+/**
+ * Intensitäts-Skala: Ein Balken mit `labels.length` Stufen. Der Marker wird über den Balken gezogen, der Wert folgt der
+ * x-Position (links = erste Stufe, rechts = letzte); die Füllung des Balkens zeigt ihn. Abgesetzt wird der Wert übernommen.
+ */
+export interface ScaleDef {
+  id: string;
+  label: string;
+  /** Mitte des Balkens. */
+  x: number; y: number;
+  w: number; h: number;
+  labels: string[];
+}
+
+export class MarkerScale {
+  /** Übernommener Wert (Stufenindex). */
+  value = 0;
+  /** Wert während des Ziehens (noch nicht übernommen), sonst null. */
+  pending: number | null = null;
+  rev = 0;
+  constructor(readonly def: ScaleDef) {}
+  get steps(): number { return this.def.labels.length; }
+  get shown(): number { return this.pending ?? this.value; }
+  /** Stufe an der x-Position (Wandkoordinate). */
+  stepAt(x: number): number {
+    const k = (x - (this.def.x - this.def.w / 2)) / this.def.w;
+    return Math.max(0, Math.min(this.steps - 1, Math.round(k * (this.steps - 1))));
+  }
+  contains(p: V2, margin = 0): boolean {
+    return Math.abs(p[0] - this.def.x) <= this.def.w / 2 + margin && Math.abs(p[1] - this.def.y) <= this.def.h / 2 + margin;
+  }
+}
+
 export interface InkSegment { a: V2; b: V2 }
 
 const N = 24;                 // Zellen pro Kante
@@ -57,7 +89,50 @@ export class MarkerField {
 
 export class MarkerWall {
   readonly fields: MarkerField[];
-  constructor(defs: FieldDef[]) { this.fields = defs.map((d) => new MarkerField(d)); }
+  readonly scales: MarkerScale[];
+  /** Skala, die gerade gezogen wird. */
+  private active: MarkerScale | null = null;
+  constructor(defs: FieldDef[], scaleDefs: ScaleDef[] = []) {
+    this.fields = defs.map((d) => new MarkerField(d));
+    this.scales = scaleDefs.map((d) => new MarkerScale(d));
+  }
+
+  scale(id: string): MarkerScale | undefined { return this.scales.find((x) => x.def.id === id); }
+  get activeScale(): MarkerScale | null { return this.active; }
+
+  /**
+   * Marker berührt die Wand an Punkt p. Beginnt der Strich auf einer Skala, bleibt er an dieser Skala, bis er abgesetzt wird
+   * (auch wenn er etwas über den Rand hinaus gerät, dann zählt nur x). Gibt Skala und Stufe zurück, wenn sich die Stufe geändert hat.
+   */
+  touch(p: V2): { id: string; value: number } | null {
+    if (!this.active) {
+      const hit = this.scales.find((sc) => sc.contains(p, 0.003));
+      if (!hit) return null;
+      this.active = hit;
+    } else if (!this.active.contains(p, 0.04)) return null;      // zu weit vom Balken weg: Wert bleibt
+    const v = this.active.stepAt(p[0]);
+    if (v === this.active.pending) return null;
+    this.active.pending = v; this.active.rev++;
+    return { id: this.active.def.id, value: v };
+  }
+
+  /** Marker abgesetzt: gezogenen Wert übernehmen. Gibt die Änderung zurück (oder null, wenn nichts gezogen/geändert wurde). */
+  release(): { id: string; value: number } | null {
+    const a = this.active;
+    this.active = null;
+    if (!a || a.pending === null) return null;
+    const changed = a.pending !== a.value;
+    const out = { id: a.def.id, value: a.pending };
+    a.value = a.pending; a.pending = null; a.rev++;
+    return changed ? out : null;
+  }
+
+  /** Wert von außen setzen (z. B. wenn er anderswo geändert wurde). Während des Ziehens wird nichts überschrieben. */
+  setValue(id: string, value: number): void {
+    const sc = this.scale(id);
+    if (!sc || sc === this.active || sc.value === value) return;
+    sc.value = value; sc.rev++;
+  }
 
   field(id: string): MarkerField | undefined { return this.fields.find((f) => f.def.id === id); }
 

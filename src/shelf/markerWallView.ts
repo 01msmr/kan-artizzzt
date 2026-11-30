@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MarkerWall, type MarkerField } from '../core/markerWall';
+import { MarkerWall, type MarkerField, type MarkerScale } from '../core/markerWall';
 import { add, dot, scale, sub, type Vec3 } from '../core/vec';
 
 export interface WallFrame { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 }
@@ -29,6 +29,7 @@ export class MarkerWallView {
   readonly mappeLocal: Vec3;
   readonly mappeRadius = 0.24;
   private panels = new Map<string, { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; rev: number; done: number }>();
+  private scalePanels = new Map<string, { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; rev: number }>();
   private mappe: THREE.Mesh;
 
   constructor(readonly wall: MarkerWall, readonly frame: WallFrame, mappeLocal: Vec3) {
@@ -38,9 +39,12 @@ export class MarkerWallView {
     this.group.matrix.makeBasis(v(frame.right), v(frame.up), v(frame.normal)).setPosition(v(frame.origin));
     this.group.matrixWorldNeedsUpdate = true;
 
-    const xs = wall.fields.map((f) => f.def.x), ys = wall.fields.map((f) => f.def.y);
-    const half = Math.max(...wall.fields.map((f) => f.def.size)) / 2;
-    const bx0 = Math.min(...xs) - half - 0.025, bx1 = Math.max(...xs) + half + 0.025, by0 = Math.min(...ys) - half - 0.03, by1 = Math.max(...ys) + half + 0.03;
+    const rects = [
+      ...wall.fields.map((f) => ({ x0: f.def.x - f.def.size / 2, x1: f.def.x + f.def.size / 2, y0: f.def.y - f.def.size / 2, y1: f.def.y + f.def.size / 2 })),
+      ...wall.scales.map((c) => ({ x0: c.def.x - c.def.w / 2, x1: c.def.x + c.def.w / 2, y0: c.def.y - c.def.h / 2, y1: c.def.y + c.def.h / 2 })),
+    ];
+    const bx0 = Math.min(...rects.map((r) => r.x0)) - 0.025, bx1 = Math.max(...rects.map((r) => r.x1)) + 0.025;
+    const by0 = Math.min(...rects.map((r) => r.y0)) - 0.03, by1 = Math.max(...rects.map((r) => r.y1)) + 0.03;
     const board = new THREE.Mesh(new THREE.PlaneGeometry(bx1 - bx0, by1 - by0), new THREE.MeshBasicMaterial({ color: 0x37474f }));
     board.position.set((bx0 + bx1) / 2, (by0 + by1) / 2, 0.002);
     this.group.add(board);
@@ -54,6 +58,17 @@ export class MarkerWallView {
       m.position.set(f.def.x, f.def.y, 0.004);
       this.group.add(m);
       this.panels.set(f.def.id, { canvas, tex, rev: -1, done: -2 });
+    }
+
+    for (const c of wall.scales) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(c.def.w * PX_PER_M); canvas.height = Math.round(c.def.h * PX_PER_M);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(c.def.w, c.def.h), new THREE.MeshBasicMaterial({ map: tex }));
+      m.position.set(c.def.x, c.def.y, 0.004);
+      this.group.add(m);
+      this.scalePanels.set(c.def.id, { canvas, tex, rev: -1 });
     }
 
     // Mappe: aufgestellte Kartonmappe mit Beschriftung
@@ -82,6 +97,13 @@ export class MarkerWallView {
 
   /** Nur neu zeichnen, wenn sich Tinte oder Zustand geändert haben. */
   sync(): void {
+    for (const c of this.wall.scales) {
+      const p = this.scalePanels.get(c.def.id)!;
+      if (p.rev === c.rev) continue;
+      p.rev = c.rev;
+      this.drawScale(c, p.canvas);
+      p.tex.needsUpdate = true;
+    }
     for (const f of this.wall.fields) {
       const p = this.panels.get(f.def.id)!;
       const doneKey = f.done ? Math.floor(f.doneT * 30) : -1;
@@ -111,6 +133,24 @@ export class MarkerWallView {
     g.globalAlpha = 1;
     // Kein Ring, keine Leiste: Die Füllung selbst ist der Fortschritt, bestätigt wird erst bei Erreichen der Schwelle (grün).
     if (f.done) { g.fillStyle = `rgba(67,160,71,${0.55 * fade})`; g.beginPath(); g.roundRect(0, 0, S, S, S * 0.08); g.fill(); }
+  }
+
+  /** Balken: Beschriftung und Wert oben, darunter die mit Tinte gefüllte Skala mit Stufenmarken. */
+  private drawScale(c: MarkerScale, canvas: HTMLCanvasElement): void {
+    const g = canvas.getContext('2d')!, W = canvas.width, H = canvas.height;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#f2ede0'; g.beginPath(); g.roundRect(0, 0, W, H, H * 0.14); g.fill();
+    const shown = c.shown, n = c.steps;
+    const barY = H * 0.5, barH = H * 0.42, x0 = W * 0.04, x1 = W * 0.96;
+    g.fillStyle = 'rgba(40,50,56,0.9)'; g.textBaseline = 'middle';
+    g.font = `bold ${H * 0.28}px system-ui, sans-serif`;
+    g.textAlign = 'left'; g.fillText(c.def.label, x0, H * 0.24);
+    g.textAlign = 'right'; g.fillStyle = c.pending !== null ? '#c24e00' : 'rgba(40,50,56,0.9)'; g.fillText(c.def.labels[shown], x1, H * 0.24);
+    g.fillStyle = 'rgba(0,0,0,0.14)'; g.beginPath(); g.roundRect(x0, barY, x1 - x0, barH, barH / 2); g.fill();
+    const fx = x0 + (n > 1 ? shown / (n - 1) : 1) * (x1 - x0);
+    if (shown > 0 || n === 1) { g.fillStyle = INK_COLOR; g.beginPath(); g.roundRect(x0, barY, Math.max(barH, fx - x0), barH, barH / 2); g.fill(); }
+    g.strokeStyle = 'rgba(40,50,56,0.55)'; g.lineWidth = 2;
+    for (let i = 0; i < n; i++) { const x = x0 + (n > 1 ? i / (n - 1) : 0) * (x1 - x0); g.beginPath(); g.moveTo(x, barY + barH * 0.7); g.lineTo(x, barY + barH); g.stroke(); }
   }
 
   dispose(): void { this.group.removeFromParent(); }

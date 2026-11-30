@@ -123,9 +123,11 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
 - **Leere Hand = dicker Marker** (10 mm Strichbreite, Spitze 10 cm vor dem Controller). Er zeichnet nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist und nur innerhalb der Felder (nie auf das Poster). Desktop: Maus auf der Wandebene.
 - **Marker-Wand links vom Poster** (Höhe 1,55 m): drei Felder à 8 cm. Die Füllung ist der Fortschritt (kein Ring), ausgelöst wird erst bei der Schwelle: **Rückgängig/Wiederholen bei 40 %, Speichern bei 80 %**. Danach wird das Feld grün, verblasst und ist wieder frei.
   Zum Füllen von 80 % reichen etwa 50 cm Strich.
+- **Intensitäts-Skalen** unter den Feldern (M4): **Ton** (aus, 10–100 %), **Verbrauch** (Spaß 0,5× / echt 1× / Test 25×), **Vorrat** (unbegrenzt / knapp). Marker auf dem Balken ansetzen und waagerecht ziehen: der Wert folgt der Position, die Füllung zeigt ihn.
+  Übernommen wird beim Absetzen (Lautstärke sofort, mit Tick zum Hören). Ein Strich, der außerhalb einer Skala beginnt, erfasst sie nicht; ein erfasster Strich darf bis 4 cm über oder unter den Balken geraten. Die Skalen zeigen auch Änderungen aus dem Handgelenk-Menü.
 - **Poster abziehen:** Grip auf dem Papier (nicht an einer Ecke) und wegziehen. Weniger als 12 cm abgezogen: schnappt zurück. Loslassen **über der Mappe** (darunter an der Marker-Wand): Poster wird gespeichert und in die Mappe geschoben. Sonst wird es **zerknüllt** (0,5 s, Autosave bei Bemalung). B zerknüllt ebenfalls.
 - **Eimer** steht groß (Radius 35 cm) am Boden unter dem Regal. „Poster leeren" gibt es nicht mehr.
-- **Auf dem Quest prüfen:** Trifft man die 8-cm-Felder gut, ist 10 mm Strichbreite angenehm, fühlt sich die 3-cm-Zeichenschwelle richtig an? Ist die Mappe gut erreichbar, lässt sich das Poster greifen, ohne versehentlich Ecken zu ziehen? Erreicht man den Eimer am Boden bequem?
+- **Auf dem Quest prüfen:** Lässt sich die Lautstärke auf der 30-cm-Skala feinfühlig einstellen (11 Stufen)? Trifft man die 8-cm-Felder gut, ist 10 mm Strichbreite angenehm, fühlt sich die 3-cm-Zeichenschwelle richtig an? Ist die Mappe gut erreichbar, lässt sich das Poster greifen, ohne versehentlich Ecken zu ziehen? Erreicht man den Eimer am Boden bequem?
 
 ## Handgelenk-Menü (M1/M4, XR)
 - Linke Hand mit dem Controller vors Gesicht heben und hinsehen: Das Menü erscheint (Blickwinkel 28° zum Einblenden, 42° zum Halten, max. 0,7 m). Wegsehen blendet es aus.
