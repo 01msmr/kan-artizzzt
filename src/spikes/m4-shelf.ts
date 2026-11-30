@@ -11,11 +11,18 @@ import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
 import { colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
+import { MarkerWall, type FieldDef, type V2 } from '../core/markerWall';
+import { toUV } from '../core/posterMath';
+import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerWallView';
 import { M1Placement } from './m1-placement';
 
 type Side = 'left' | 'right';
 interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number }
 interface HeldCap { capId: string; mesh: THREE.Group; pos: THREE.Vector3; dwell: number }
+/** Poster in der Hand (von der Wand abgezogen). */
+interface Torn { side: Side; grab: Vec3; m0: THREE.Matrix4; delta: Vec3 }
+/** Poster verlässt die Szene: zerknüllt oder in die Mappe geschoben. */
+interface Leaving { kind: 'crumple' | 'mappe'; t: number; m1: THREE.Matrix4; center: Vec3; target: Vec3 }
 interface Falling { can: CanState; mesh: CanMesh; pos: THREE.Vector3; vel: THREE.Vector3; landed: number }
 
 const CONSUMPTION = [
@@ -34,6 +41,18 @@ const NOZZLE_OFFSET = 0.082;   // Düsenspitze über dem Dosenmittelpunkt
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
+const WALL_ORIGIN_Y = 1.55;      // Höhe der Marker-Felder
+const MARKER_REACH = 0.10;       // Länge des Markers vor dem Controller (Spitze)
+const MARKER_DRAW_DIST = 0.03;   // gezeichnet wird nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist
+const TEAR_REACH = 0.12;         // Poster greifen: Hand höchstens so weit vor dem Papier
+const TEAR_MIN_DIST = 0.12;      // weniger weit abgezogen: schnappt zurück an die Wand
+const DESKTOP_TEAR_OFF = 0.3;    // Desktop: abgezogenes Poster schwebt so weit vor der Wand
+const LEAVE_S = 0.5;             // Dauer von Zerknüllen / In-die-Mappe-Schieben
+const FIELDS: FieldDef[] = [
+  { id: 'save', label: 'Speichern', x: -0.11, y: 0, size: 0.08, threshold: 0.8 },   // wichtig: erst bei 80 % Füllung
+  { id: 'undo', label: 'Zurück', x: 0, y: 0, size: 0.08, threshold: 0.4 },
+  { id: 'redo', label: 'Weiter', x: 0.11, y: 0, size: 0.08, threshold: 0.4 },
+];
 const tup = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
 
 /**
@@ -46,8 +65,9 @@ export class M4Shelf extends M1Placement {
   help = [
     'Erst Poster aufhängen (Trigger A, Trigger B), dann erscheint das Regal rechts daneben',
     'Grip an einer Dose halten = Dose nehmen und halten, Grip loslassen: am Regal einrasten, im Eimer entsorgen, sonst fällt sie',
-    'Trigger sprüht (Dose vorher schütteln!). Beide Hände können je eine Dose halten. B (rechts): Poster entfernen',
-    'A: Rückgängig · Stick-Klick rechts: Wiederholen · Stick-Klick links: Poster leeren (rückgängig zu machen). Zu viel Farbe an einer Stelle läuft als Drip nach unten',
+    'Trigger sprüht (Dose vorher schütteln!). Beide Hände können je eine Dose halten.',
+    'Leere Hand = dicker Marker: Felder links vom Poster ausfüllen (Rückgängig/Wiederholen bei 40 %, Speichern bei 80 %). Poster mit Grip abziehen: in die Mappe = speichern, sonst wird es zerknüllt (B: zerknüllen)',
+    'A: Rückgängig · Stick-Klick rechts: Wiederholen. Zu viel Farbe an einer Stelle läuft als Drip nach unten',
     'Köpfe: Dose in der einen Hand, Grip an einem Kopf auf dem unteren Brett mit der anderen, Kopf an die Düse halten = aufstecken',
     'Schnellwechsel: Thumbstick links/rechts (Desktop: Q/E) wechselt den Kopf der gehaltenen Dose · Fan: Controller drehen dreht den Fächer',
     'Linke Hand: Menü am Handgelenk ansehen (Verbrauch, Knappheit), Strahl + Trigger; linkes X wechselt Menü/Log',
@@ -67,6 +87,13 @@ export class M4Shelf extends M1Placement {
   fixedShakeDt: number | null = null;
   consumptionIdx = 0;
   scarcity = false;
+
+  markerWall: MarkerWall | null = null;
+  wallView: MarkerWallView | null = null;
+  torn: Torn | null = null;
+  leaving: Leaving | null = null;
+  private markerMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
+  private markerLast: Record<Side, V2 | null> = { left: null, right: null };
 
   private hover: Record<Side, string | null> = { left: null, right: null };
   private capHover: Record<Side, string | null> = { left: null, right: null };
@@ -90,6 +117,160 @@ export class M4Shelf extends M1Placement {
     this.clearShelf();
   }
 
+  /** Poster wegnehmen = zerknüllen (mit Autosave, wenn bemalt). */
+  protected requestRemove(app: App): void {
+    if (!this.poster || this.leaving || this.torn) return;
+    this.startLeaving(app, 'crumple');
+  }
+
+  private posterHandPoint(app: App, side: Side): Vec3 | null {
+    const h = this.hand(app, side);
+    if (!h.valid || !this.poster) return null;
+    if (app.renderer.xr.isPresenting) return tup(h.gripPos);
+    return this.poster.planePoint(tup(h.origin), tup(h.dir));      // Desktop: in der Ebene des Posters
+  }
+
+  private startLeaving(app: App, kind: Leaving['kind']): void {
+    const poster = this.poster!;
+    const delta = this.torn?.delta ?? [0, 0, 0];
+    const c = poster.rect.center;
+    this.leaving = {
+      kind, t: 0, m1: poster.group.matrix.clone(), center: [c[0] + delta[0], c[1] + delta[1], c[2] + delta[2]],
+      target: this.wallView ? this.wallView.toWorld(this.wallView.mappeLocal) : c,
+    };
+    this.torn = null;
+    app.sfx.once(kind === 'crumple' ? 'crumple' : 'shelfReturn', this.leaving.center);
+    if (kind === 'mappe') { app.sfx.once('chime', this.leaving.center); void this.save(app, 'Mappe'); }
+  }
+
+  /** Poster abziehen, tragen, loslassen (Mappe = speichern, sonst zerknüllen), und die Austritts-Animation. */
+  private updatePosterMotion(app: App, dt: number): void {
+    const poster = this.poster;
+    if (!poster) return;
+    const n = poster.rect.normal;
+
+    if (this.leaving) {
+      const L = this.leaving;
+      L.t += dt;
+      const k = Math.min(1, L.t / LEAVE_S), e = k * k * (3 - 2 * k);
+      const c = new THREE.Vector3(...L.center);
+      const m = new THREE.Matrix4();
+      if (L.kind === 'crumple') {
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.9 * e, 0.6 * e, 5 * e));
+        const sc = 1 - 0.85 * e;
+        m.makeTranslation(c.x, c.y, c.z)
+          .multiply(new THREE.Matrix4().makeRotationFromQuaternion(q))
+          .multiply(new THREE.Matrix4().makeScale(sc, sc * (1 - 0.3 * e), sc))
+          .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+      } else {
+        const t = new THREE.Vector3(...L.target).sub(c).multiplyScalar(e);
+        const sc = 1 - 0.8 * e;
+        m.makeTranslation(c.x + t.x, c.y + t.y, c.z + t.z)
+          .multiply(new THREE.Matrix4().makeScale(sc, sc, 1))
+          .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+      }
+      poster.group.matrix.copy(m.multiply(L.m1));
+      poster.group.matrixWorldNeedsUpdate = true;
+      if (k >= 1) { this.leaving = null; this.removePoster(app); }
+      return;
+    }
+
+    // Poster tragen
+    if (this.torn) {
+      const T = this.torn, h = this.hand(app, T.side);
+      const p = this.posterHandPoint(app, T.side);
+      const xr = app.renderer.xr.isPresenting;
+      if (p) {
+        T.delta = [p[0] - T.grab[0], p[1] - T.grab[1], p[2] - T.grab[2]];
+        if (!xr) T.delta = [T.delta[0] + n[0] * DESKTOP_TEAR_OFF, T.delta[1] + n[1] * DESKTOP_TEAR_OFF, T.delta[2] + n[2] * DESKTOP_TEAR_OFF];
+        poster.group.matrix.copy(new THREE.Matrix4().makeTranslation(...T.delta).multiply(T.m0));
+        poster.group.matrixWorldNeedsUpdate = true;
+        const hot = this.wallView && p ? distance(p, this.wallView.toWorld(this.wallView.mappeLocal)) <= this.wallView.mappeRadius : false;
+        this.wallView?.setMappeHot(hot);
+      }
+      if (!h.held('squeeze')) {
+        this.wallView?.setMappeHot(false);
+        const pos = p ?? T.grab;
+        const onMappe = this.wallView ? distance(pos, this.wallView.toWorld(this.wallView.mappeLocal)) <= this.wallView.mappeRadius : false;
+        const away = T.delta[0] * n[0] + T.delta[1] * n[1] + T.delta[2] * n[2];
+        if (onMappe) this.startLeaving(app, 'mappe');
+        else if (xr && away < TEAR_MIN_DIST) {         // kaum abgezogen: zurück an die Wand
+          poster.group.matrix.copy(T.m0); poster.group.matrixWorldNeedsUpdate = true; this.torn = null;
+          app.sfx.once('slap', poster.rect.center);
+        } else this.startLeaving(app, 'crumple');
+      }
+      return;
+    }
+
+    // Abziehen: Grip auf dem Papier (nicht an einer Ecke, nicht an Regal/Dosen)
+    if (this.drag) return;
+    for (const side of (app.renderer.xr.isPresenting ? ['left', 'right'] : ['right']) as Side[]) {
+      const h = this.hand(app, side);
+      if (!h.valid || !h.pressed('squeeze') || this.held[side] || this.heldCap[side] || this.hover[side] || this.capHover[side]) continue;
+      const p = this.posterHandPoint(app, side);
+      if (!p) continue;
+      const xr = app.renderer.xr.isPresenting;
+      const uv = toUV(poster.rect, p);
+      const off = (p[0] - poster.rect.center[0]) * n[0] + (p[1] - poster.rect.center[1]) * n[1] + (p[2] - poster.rect.center[2]) * n[2];
+      if (uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1 || (xr && (off > TEAR_REACH || off < -0.05))) continue;
+      if (poster.cornerNear(p, 0.1)) continue;
+      this.endPaintHands();
+      this.torn = { side, grab: p, m0: poster.group.matrix.clone(), delta: [0, 0, 0] };
+      app.input.pulse(h, 0.5, 40);
+      app.sfx.once('slap', p);
+      break;
+    }
+  }
+
+  private endPaintHands(): void { for (const s of ['left', 'right'] as Side[]) this.poster?.paint.end(s); }
+
+  /** Leere Hand = dicker Marker: zeichnet nur auf den Feldern der Marker-Wand. */
+  private markerStep(app: App, side: Side): void {
+    const wall = this.markerWall, view = this.wallView;
+    const h = this.hand(app, side);
+    let mesh = this.markerMesh[side];
+    if (!wall || !view || !h.valid || (this.torn?.side === side)) { if (mesh) mesh.visible = false; this.markerLast[side] = null; return; }
+    if (!mesh) { mesh = makeMarkerMesh(); this.sceneRef.add(mesh); this.markerMesh[side] = mesh; }
+    const xr = app.renderer.xr.isPresenting;
+    const o = tup(h.origin), d = tup(h.dir);
+    const f = view.frame;
+    const planePt: Vec3 = [f.origin[0], f.origin[1], f.origin[2]];
+    let tip: Vec3, dist: number;
+    if (xr) {
+      tip = [o[0] + d[0] * MARKER_REACH, o[1] + d[1] * MARKER_REACH, o[2] + d[2] * MARKER_REACH];
+      dist = (tip[0] - planePt[0]) * f.normal[0] + (tip[1] - planePt[1]) * f.normal[1] + (tip[2] - planePt[2]) * f.normal[2];
+    } else {
+      const hit = rayPlane(o, d, planePt, f.normal);
+      if (!hit) { mesh.visible = false; this.markerLast[side] = null; return; }
+      tip = hit.point; dist = 0;
+    }
+    // Marker an der Hand zeigen: Spitze vorn, Körper zur Hand hin
+    mesh.visible = true;
+    mesh.position.set(tip[0], tip[1], tip[2]);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), xr ? new THREE.Vector3(-d[0], -d[1], -d[2]) : new THREE.Vector3(f.normal[0], f.normal[1], f.normal[2]));
+
+    const drawing = h.valid && h.trigger > 0.3 && Math.abs(dist) <= MARKER_DRAW_DIST;
+    if (!drawing) { this.markerLast[side] = null; return; }
+    const loc = view.toLocal(tip);
+    const cur: V2 = [loc[0], loc[1]];
+    const last = this.markerLast[side] ?? cur;
+    this.markerLast[side] = cur;
+    const fired = wall.stroke(last, cur, MARKER_WIDTH_M / 2);
+    if (wall.fieldAt(cur, 0.002)) app.input.pulse(h, 0.12, 20);
+    for (const id of fired) {
+      app.input.pulse(h, 0.6, 60);
+      this.runField(app, id, tup(h.origin));
+    }
+  }
+
+  private runField(app: App, id: string, at: Vec3): void {
+    const poster = this.poster;
+    if (!poster) return;
+    if (id === 'save') { app.sfx.once('chime', at); void this.save(app, 'Marker'); }
+    else if (id === 'undo') { app.sfx.once('tick', at); poster.paint.undo(); }
+    else if (id === 'redo') { app.sfx.once('tick', at); poster.paint.redo(); }
+  }
+
   menu(app: App): MenuItem[] {
     const poster = this.poster;
     return [
@@ -109,13 +290,25 @@ export class M4Shelf extends M1Placement {
     this.shelf = new WallShelf({
       colorIds: palette.map((p) => p.id),
       replenish: !this.scarcity, stockPerColor: 2, respawnSec: 1.5,
+      binPos: [0, 0.3 - SHELF_BOTTOM_Y, 0.3], binRadius: 0.35,       // großer Eimer am Boden unter dem Regal
     });
     this.view?.dispose();
     this.view = new ShelfView(this.shelf, { origin, right: r.right, up: [0, 1, 0], normal: r.normal });
     this.sceneRef.add(this.view.group);
+
+    // Marker-Wand links vom Poster, darunter die Mappe
+    const wAlong = -(r.width / 2 + SHELF_GAP + 0.2);
+    const wBase = [0, 1, 2].map((i) => r.center[i] + r.right[i] * wAlong + r.normal[i] * 0.003) as unknown as Vec3;
+    this.markerWall = new MarkerWall(FIELDS);
+    this.wallView?.dispose();
+    this.wallView = new MarkerWallView(this.markerWall, { origin: [wBase[0], WALL_ORIGIN_Y, wBase[2]], right: r.right, up: [0, 1, 0], normal: r.normal }, [0, -0.38, 0]);
+    this.sceneRef.add(this.wallView.group);
   }
 
   private clearShelf(): void {
+    this.torn = null; this.leaving = null;
+    this.wallView?.dispose(); this.wallView = null; this.markerWall = null;
+    for (const side of ['left', 'right'] as Side[]) { this.markerMesh[side]?.removeFromParent(); this.markerMesh[side] = null; this.markerLast[side] = null; }
     for (const side of ['left', 'right'] as Side[]) {
       const h = this.held[side];
       if (h) { h.mesh.removeFromParent(); this.held[side] = null; }
@@ -137,6 +330,9 @@ export class M4Shelf extends M1Placement {
     if (!poster || !shelf || !view) return;
 
     shelf.tick(dt);
+    this.updatePosterMotion(app, dt);
+    if (!this.poster) return;
+    this.markerWall?.tick(dt);
 
     const sides: Side[] = app.renderer.xr.isPresenting ? ['left', 'right'] : ['right'];
     for (const side of sides) {
@@ -146,6 +342,7 @@ export class M4Shelf extends M1Placement {
 
     view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x), sides.map((s) => this.capHover[s]).filter((x): x is string => !!x));
     view.sync();
+    this.wallView?.sync();
     this.report2(app);
   }
 
@@ -225,7 +422,9 @@ export class M4Shelf extends M1Placement {
     const pt = this.interactionPoint(app, side);
     let held = this.held[side];
 
+    if (this.torn?.side === side) { poster.paint.end(side); this.markerStep(app, side); return; }
     const hc = this.heldCap[side];
+    if ((held || hc) && this.markerMesh[side]) this.markerMesh[side]!.visible = false;
     if (hc) { this.hover[side] = null; this.capHover[side] = null; this.handleCap(app, side, dt, hc); return; }
 
     if (!held) {
@@ -256,7 +455,7 @@ export class M4Shelf extends M1Placement {
           app.sfx.once('grab', this.view!.toWorld(cand.pos));
         }
       }
-      if (!held) { poster.paint.end(side); return; }
+      if (!held) { poster.paint.end(side); this.markerStep(app, side); return; }
     }
 
     // --- Dose folgt der Hand ---
@@ -331,6 +530,7 @@ export class M4Shelf extends M1Placement {
   }
 
   private spray(app: App, side: Side, dt: number, poster: PlacedPoster, h: ReturnType<M4Shelf['hand']>): void {
+    if (this.torn || this.leaving) { poster.paint.end(side); app.sfx.spray(side, null); return; }
     const held = this.held[side]!;
     const trig = h.valid ? h.trigger : 0;
     const tick = held.can.spray(trig, dt, { consumptionScale: CONSUMPTION[this.consumptionIdx].v });

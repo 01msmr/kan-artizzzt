@@ -151,7 +151,7 @@ describe('M4 Wandregal', () => {
     expect(await logText(page)).toMatch(/Vorrat: 24 Dosen/);
   });
 
-  it('Undo/Redo/Leeren per Controller: A = Rückgängig, Stick-Klick rechts = Wiederholen, Stick-Klick links = leeren (rückgängig)', async () => {
+  it('Undo/Redo per Controller: A = Rückgängig, Stick-Klick rechts = Wiederholen', async () => {
     const { page, errors } = await setupShelf(env);
     await grab(page, 'right', 'can-red');
     await page.evaluate(() => { (window as any).__kan.spike.held.right.can.shaken = 1; });
@@ -163,10 +163,6 @@ describe('M4 Wandregal', () => {
     await click('right', 'a-button');                                         // Rückgängig
     expect((await alphaAt(page, 0.5, 0.5)).a).toBe(0);
     await click('right', 'thumbstick');                                       // Wiederholen
-    expect((await alphaAt(page, 0.5, 0.5)).a).toBeGreaterThan(30);
-    await click('left', 'thumbstick');                                        // Poster leeren
-    expect((await alphaAt(page, 0.5, 0.5)).a).toBe(0);
-    await click('right', 'a-button');                                         // Leeren rückgängig
     expect((await alphaAt(page, 0.5, 0.5)).a).toBeGreaterThan(30);
     expect(errors).toEqual([]);
   });

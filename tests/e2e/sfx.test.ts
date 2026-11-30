@@ -35,7 +35,7 @@ function dsp<T>(body: string, args: unknown = {}): Promise<T> {
 }
 
 describe('Klangerzeugung (offline gerendert)', () => {
-  const NAMES = ['pin', 'slap', 'reject', 'chime', 'tick', 'capClick', 'grab', 'shelfReturn', 'bin', 'thud'];
+  const NAMES = ['pin', 'slap', 'reject', 'chime', 'tick', 'capClick', 'grab', 'shelfReturn', 'bin', 'thud', 'crumple'];
 
   it('jeder Einzelklang: hörbar, nicht übersteuert, endet innerhalb einer Sekunde, ohne Gleichanteil', async () => {
     const r = await dsp<any>(`
