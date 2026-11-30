@@ -3,6 +3,7 @@ import { DEFAULT_DRIP, DripSystem } from '../common/drips';
 import { PaintHistory, type Surface } from '../common/history';
 import { Stroke, type Segment, type SegmentPainter } from '../common/painter';
 import type { ConeSpec } from '../common/cone';
+import type { StencilMask } from '../core/stencils';
 
 export interface Brush { soft: number; grain: number }
 
@@ -19,6 +20,8 @@ export interface ExtendOpts {
   cone?: ConeSpec;
   /** Frames ohne Bewegung, bevor Verweilen Farbe sammelt (Zeigereingabe ≈ 3, Controller 0). */
   dwellFrames?: number;
+  /** Schablonen vor der Wand (nur Kegel-Pinsel): Tröpfchen auf ihrem undurchlässigen Teil kommen nicht durch. */
+  masks?: readonly StencilMask[];
   /** Fläche: Farbe (Standard) oder Vorzeichnung (liegt unter der Farbe, kein Drip). */
   surface?: Surface;
 }
@@ -96,6 +99,7 @@ export class PaintSession {
     a.colorHex = hex;
     // Pinsel und Emitter: der Emitter hat den Pinsel beim Anlegen gebunden. Bei Wechsel mitten im Strich neu verdrahten.
     a.stroke.emit = this.emitter(a.id, o.brush, a.layer, a.painter);
+    a.stroke.masks = o.masks;
     a.stroke.extend(o.x, o.y, o.r, o.flow, o.angle ?? 0, o.aspect ?? 1, o.cone);
     if (a.surface !== 'paint') return;
     const area = Math.min(1, (Math.PI * o.r * o.r) / this.cellArea);

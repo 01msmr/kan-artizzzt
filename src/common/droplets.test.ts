@@ -97,3 +97,66 @@ describe('Tröpfchen', () => {
     expect((performance.now() - t0) / 200).toBeLessThan(5);
   });
 });
+
+import { STENCILS, type StencilMask } from '../core/stencils';
+
+describe('Tröpfchen mit Schablone', () => {
+  const sten = (id: string) => STENCILS.find((s) => s.id === id)!;
+  const pts = (b: DropletBuffer) => Array.from({ length: b.count }, (_, k) => [b.data[k * 3], b.data[k * 3 + 1]] as [number, number]);
+  const mkMask = (id: string, zs: number, o: Partial<StencilMask> = {}): StencilMask => ({ def: sten(id), cx: 500, cy: 500, angle: 0, zs, pxPerM: PX, ...o });
+  const seg = (masks: StencilMask[], o: Partial<ConeSegmentIn> = {}) => base({ flow: 0.6, masks, ...o });
+
+  it('Außenradius dicht an der Wand: innerhalb der Scheibe kein Tröpfchen, außerhalb weiter welche', () => {
+    const mask = mkMask('outer-s', 0.5, { def: { ...sten('outer-s'), radiusM: 0.003 } });   // Radius 3 mm = 3,8 px (Kegelradius ≈ 9 px)
+    const free = run(base({ flow: 0.6 })), masked = run(seg([mask]));
+    const rpx = 0.003 * PX;
+    const inside = pts(masked.b).filter(([x, y]) => Math.hypot(x - 500, y - 500) < rpx - 1.5).length;
+    expect(inside).toBe(0);
+    expect(masked.b.count).toBeLessThan(free.b.count);
+    expect(masked.b.count).toBeGreaterThan(free.b.count * 0.3);
+  });
+
+  it('Innenradius: Tröpfchen nur im Loch (und außerhalb der Platte), nicht in der Platte', () => {
+    const rM = 0.004;                                              // Loch 4 mm Radius = 5 px, Platte reicht 12 cm weiter
+    const mask = mkMask('inner-s', 0.5, { def: { ...sten('inner-s'), radiusM: rM } });
+    const { b } = run(seg([mask]));
+    const rpx = rM * PX;
+    const bad = pts(b).filter(([x, y]) => { const d = Math.hypot(x - 500, y - 500); return d > rpx + 1.5 && d < (rM + 0.12) * PX - 2; }).length;
+    expect(bad).toBe(0);
+    expect(b.count).toBeGreaterThan(5);
+  });
+
+  it('Gerade Kante: nichts unterhalb der Kante, oberhalb unverändert dicht', () => {
+    const mask = mkMask('edge', 0.5);
+    const free = run(base({ flow: 0.6 })), { b } = run(seg([mask]));
+    const below = pts(b).filter(([, y]) => y < 500 - 2).length;
+    expect(below).toBe(0);
+    const above = (buf: DropletBuffer) => pts(buf).filter(([, y]) => y > 500 + 2).length;
+    expect(above(b)).toBeGreaterThan(above(free.b) * 0.85);       // gleiche Menge oberhalb
+    expect(above(b)).toBeLessThan(above(free.b) * 1.15);
+  });
+
+  it('Abstand zur Wand: dicht an der Wand scharfe Kante, weiter weg breiter weicher Overspray unter die Kante', () => {
+    const under = (zs: number) => { // Tröpfchen unter der Kante; die Düse liegt 3 px über der Kante auf der Farbseite
+      let n = 0, total = 0;
+      for (let seed = 0; seed < 40; seed++) { const { b } = run(seg([mkMask('edge', zs)], { seed, ay: 503, by: 503 })); n += pts(b).filter(([, y]) => y < 500 - 0.5).length; total += b.count; }
+      return n / Math.max(total, 1);
+    };
+    const near = under(1), far = under(40);                        // 0,8 mm vs. 3 cm (Düse 10 cm hoch)
+    expect(near).toBeLessThan(0.002);                              // praktisch scharf
+    expect(far).toBeGreaterThan(near * 5 + 0.01);                  // deutlich weicher
+  });
+
+  it('Schablone hinter der Düse (höher als die Düse) wirkt nicht; keine Schablone = unverändert', () => {
+    const free = run(base({ flow: 0.6 }));
+    const behind = run(seg([mkMask('edge', 200)]));               // Düse auf 128 px
+    expect(behind.b.count).toBe(free.b.count);
+    expect(run(seg([])).b.count).toBe(free.b.count);
+  });
+
+  it('Mehrere Schablonen wirken zusammen', () => {
+    const a = mkMask('edge', 0.5), b2 = mkMask('edge', 0.5, { angle: Math.PI });   // um 180° gedreht: Platte oberhalb, Spalt dazwischen
+    const { b } = run(seg([a, b2]));
+    expect(pts(b).filter(([, y]) => Math.abs(y - 500) > 2).length).toBe(0);
+  });
+});
