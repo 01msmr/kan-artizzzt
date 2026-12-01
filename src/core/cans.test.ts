@@ -108,6 +108,8 @@ describe('CanState Druck und Schütteln', () => {
     expect(q(0.5) - q(0.25)).toBeGreaterThan(q(1) - q(0.75));   // abnehmender Gewinn je Einheit
     const c = new CanState('red', 'standard', CAN_CAPACITY_ML, 0);
     expect(c.spray(1, 0.01).sputter).toBeCloseTo(1);
+    c.shaken = 0.5;
+    expect(c.spray(1, 0.01).sputter).toBeLessThan(0.1);          // gut geschüttelt: kaum noch Spucken
     c.shaken = 1;
     expect(c.spray(1, 0.01).sputter).toBeCloseTo(0);
   });

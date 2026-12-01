@@ -182,6 +182,8 @@ export interface ShelfFrame { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 
 export class ShelfView {
   readonly group = new THREE.Group();
   private cans = new Map<string, CanMesh>();
+  /** Zufälliger Stand je Platz (Versatz in x/z, Drehung um y); wird neu gewürfelt, wenn eine andere Dose dort steht. */
+  private jitter = new Map<string, { can: unknown; dx: number; dz: number; rot: number }>();
   private caps = new Map<string, THREE.Group>();
   private capHover = new Set<string>();
   private hover = new Set<string>();
@@ -217,7 +219,8 @@ export class ShelfView {
     for (const cs of shelf.capSlots) {
       const def = CAPS.find((c) => c.id === cs.capId)!;
       const m = makeCapMesh(def.hex);
-      m.position.set(cs.pos[0], cs.pos[1], cs.pos[2]);
+      m.position.set(cs.pos[0] + (Math.random() - 0.5) * 0.03, cs.pos[1], cs.pos[2] + (Math.random() - 0.5) * 0.02);
+      m.rotation.y = (Math.random() - 0.5) * 1.2;
       this.caps.set(cs.id, m);
       this.group.add(m);
     }
@@ -247,6 +250,10 @@ export class ShelfView {
     for (const s of this.shelf.canSlots) {
       const m = this.cans.get(s.id)!;
       m.visible = !!s.can;
+      let j = this.jitter.get(s.id);
+      if (!j || j.can !== s.can) { j = { can: s.can, dx: (Math.random() - 0.5) * 0.03, dz: (Math.random() - 0.5) * 0.03, rot: (Math.random() - 0.5) * 0.7 }; this.jitter.set(s.id, j); }
+      m.position.set(s.pos[0] + j.dx, s.pos[1], s.pos[2] + j.dz);
+      m.rotation.y = j.rot;
       if (s.can) { m.setFill(s.can.fraction); m.setOvercap(!s.can.opened); m.setResidue(colorHex(s.colorId), s.can.residue); }
       m.scale.setScalar(this.hover.has(s.id) ? 1.18 : 1);
     }

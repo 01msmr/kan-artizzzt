@@ -150,6 +150,19 @@ void main() {
 
 const DROP_CHUNK = 32768;
 
+/**
+ * Anzeige-Material für eine Farbschicht, deren Textur bereits premultiplied ist (rgb = Farbe · Alpha). three.js' `premultipliedAlpha: true` würde rgb im Shader
+ * noch einmal mit Alpha multiplizieren (→ Farbe · Alpha², heller Farbton wirkt an weichen Rändern dunkel/grau). Darum reines "One, OneMinusSrcAlpha" ohne Shader-Multiplikation.
+ */
+export function premultipliedMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    transparent: true, depthWrite: false, premultipliedAlpha: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  });
+}
+
 export interface Segment {
   ax: number; ay: number; bx: number; by: number; // Canvas-Pixel
   r0: number; r1: number;                         // Radien in Pixeln

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SegmentPainter } from './painter';
+import { premultipliedMaterial, SegmentPainter } from './painter';
 
 export interface PosterHit {
   t: number;              // Strahlenabstand in m
@@ -27,8 +27,9 @@ export class Poster {
     paper.position.z = -0.0005;
     const paint = new THREE.Mesh(
       new THREE.PlaneGeometry(width, height),
-      new THREE.MeshBasicMaterial({ map: this.painter.rt.texture, transparent: true, premultipliedAlpha: true, depthWrite: false }),
+      premultipliedMaterial(),
     );
+    (paint.material as THREE.MeshBasicMaterial).map = this.painter.rt.texture;
     this.group.add(paper, paint);
     // vier "Klebestreifen" (nur Optik, M1 macht das richtig)
     const tapeGeo = new THREE.PlaneGeometry(0.07, 0.025);

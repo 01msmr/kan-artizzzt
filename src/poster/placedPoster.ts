@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SegmentPainter } from '../common/painter';
+import { premultipliedMaterial, SegmentPainter } from '../common/painter';
 import { PaintSession } from './paintSession';
 import { corner, rayPlane, toUV, type Corner, type PosterRect } from '../core/posterMath';
 import { distance, type Vec3 } from '../core/vec';
@@ -50,8 +50,8 @@ export class PlacedPoster {
     const unit = new THREE.PlaneGeometry(1, 1);
     this.paper = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: 0xf4f1ea }));
     this.paper.position.z = -0.0005;
-    this.paintMesh = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false }));
-    this.sketchMesh = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false }));
+    this.paintMesh = new THREE.Mesh(unit, premultipliedMaterial());
+    this.sketchMesh = new THREE.Mesh(unit, premultipliedMaterial());
     this.paper.renderOrder = 0; this.sketchMesh.renderOrder = 1; this.paintMesh.renderOrder = 2;     // Papier, Vorzeichnung, Farbe
     this.group.add(this.paper, this.sketchMesh, this.paintMesh);
 

@@ -871,9 +871,9 @@ export class M4Shelf extends M1Placement {
       // Der Strahl beginnt an der Düsenöffnung und geht entlang der Düse (nach vorn, wie der Controller zeigt).
       let q: THREE.Quaternion;
       if (this.canAimMode === 'side') {
-        // Dosenbasis im Grip-Raum: y' = Dosenachse (grün, um canAxisTiltDeg Richtung blau gedreht), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
+        // Dosenbasis im Grip-Raum: y' = Dosenoberseite, entgegen der Achse (grün, um canAxisTiltDeg Richtung blau gedreht; die Achse bleibt, nur die Orientierung ist umgekehrt), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
         const t = THREE.MathUtils.degToRad(this.canAxisTiltDeg), sd = side === 'right' ? -1 : 1;   // rechte Hand sprüht nach links (−x)
-        const y = new THREE.Vector3(0, Math.cos(t), Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
+        const y = new THREE.Vector3(0, -Math.cos(t), -Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
         q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(h.gripQuat);
         held.ndir.set(0, 0, -1).applyQuaternion(q);
         held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(h.gripQuat).add(h.gripPos);
