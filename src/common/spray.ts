@@ -24,6 +24,6 @@ export function computeSpray(distM: number, cap: Cap, trigger: number, dt: numbe
   const d = Math.min(Math.max(distM, 0.02), 1.0);
   const radiusM = Math.tan((cap.coneDeg * Math.PI) / 360) * (d + APEX_BACK_M);
   const falloff = 1 / (1 + d / 0.15); // invers linear mit dem Abstand
-  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 4.5);
+  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 3.8);
   return { radiusM, flow };
 }

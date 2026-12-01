@@ -184,6 +184,9 @@ export class App {
     this.input.endFrame();
   }
 
+  /** Für die Startseite: VR-Session direkt starten (muss aus einer Nutzergeste kommen). */
+  enterVr(): Promise<void> { return this.enter('immersive-vr'); }
+
   private async enter(mode: 'immersive-ar' | 'immersive-vr'): Promise<void> {
     this.sfx.resume();               // Klick = Nutzergeste
     try {

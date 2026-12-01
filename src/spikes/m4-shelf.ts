@@ -130,7 +130,11 @@ export class M4Shelf extends M1Placement {
   private markerLast: Record<Side, V2 | null> = { left: null, right: null };
   /** Schablonen (D29): Auswahl der freien Hand (Index in STENCILS, STENCILS.length = keine), angeheftete auf dem Poster. */
   /** Düsenöffnung im Strahl-Koordinatensystem (siehe CAN_NOZZLE_OFFSET). Tests setzen sie auf 0. */
-  canNozzleOffset: [number, number, number] = [...CAN_NOZZLE_OFFSET];
+  /** Zum Abstimmen: ?noz=x,y,z in cm (Strahlsystem, x für die linke Hand gespiegelt). */
+  canNozzleOffset: [number, number, number] = (() => {
+    const v = new URLSearchParams(location.search).get('noz')?.split(',').map((t) => Number(t) / 100);
+    return v && v.length === 3 && v.every(Number.isFinite) ? [v[0], v[1], v[2]] : [...CAN_NOZZLE_OFFSET];
+  })();
   canAxisTiltDeg = CAN_AXIS_TILT_DEG;
   /** 'side': Düse seitlich zur Griffachse (echte Dose). 'ray': alte Ausrichtung, Düse entlang des Zielstrahls (Tests). */
   canAimMode: 'side' | 'ray' = 'side';
@@ -169,7 +173,7 @@ export class M4Shelf extends M1Placement {
   protected onPosterRemoved(app: App): void {
     app.rayHidden = false;
     for (const side of ['left', 'right'] as Side[]) { app.sfx.spray(side, null); app.sfx.rattle(side, null); }
-    this.clearShelf();
+    this.clearShelf(true);                 // Regal und Marker-Wand bleiben stehen (bis das nächste Poster sie neu aufbaut)
   }
 
   /** Poster wegnehmen = zerknüllen (mit Autosave, wenn bemalt). */
@@ -624,7 +628,7 @@ export class M4Shelf extends M1Placement {
     ];
   }
 
-  /** Controller-Anzeige (Testsetting): nur an der aktiven Hand mit Dose. Grip-Achsen x rot, y grün, z blau; weiß = Zielstrahl, gelb = Dosenachse, magenta = Sprührichtung. */
+  /** Controller-Anzeige (Testsetting): nur an der aktiven Hand mit Dose. Grip-Achsen x rot, y grün, z blau; gelb = Dosenachse, magenta = Sprührichtung ab der Düsenöffnung (statt des normalen Zielstrahls, Kugel = Düse). */
   private updateGizmo(app: App): void {
     for (const side of ['left', 'right'] as Side[]) {
       const held = this.held[side], h = this.hand(app, side);
@@ -637,19 +641,20 @@ export class M4Shelf extends M1Placement {
         const grip = new THREE.Group(); grip.name = 'grip';
         grip.add(new THREE.AxesHelper(0.1));
         try { grip.add(new XRControllerModelFactory().createControllerModel(app.input.grip(side === 'left' ? 0 : 1))); } catch { /* Modell optional */ }
-        const ray = line(0xffffff), axis = line(0xffd600), spray = line(0xff00ff);
-        ray.name = 'ray'; axis.name = 'axis'; spray.name = 'spray';
-        g.add(grip, ray, axis, spray);
+        const axis = line(0xffd600), spray = line(0xff00ff);
+        axis.name = 'axis'; spray.name = 'spray';
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.004), new THREE.MeshBasicMaterial({ color: 0xff00ff, depthTest: false })); tip.name = 'tip'; tip.renderOrder = 999;
+        g.add(grip, axis, spray, tip);
         this.sceneRef.add(g);
         this.gizmo[side] = g;
       }
       g.visible = true;
-      const grip = g.getObjectByName('grip')!, ray = g.getObjectByName('ray')!, axis = g.getObjectByName('axis')!, spray = g.getObjectByName('spray')!;
+      const grip = g.getObjectByName('grip')!, tip = g.getObjectByName('tip')!, axis = g.getObjectByName('axis')!, spray = g.getObjectByName('spray')!;
       grip.position.copy(h.gripPos); grip.quaternion.copy(h.gripQuat);
-      ray.position.copy(h.origin); ray.quaternion.copy(h.rayQuat); ray.scale.setScalar(0.3);
+      tip.position.copy(held!.noz);
       // Dosenachse: Mesh-Y, Sprührichtung: Düse (ndir) ab der Düsenöffnung
       axis.position.copy(held!.noz); axis.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0).applyQuaternion(held!.mesh.quaternion)); axis.scale.setScalar(0.15);
-      spray.position.copy(held!.noz); spray.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), held!.ndir); spray.scale.setScalar(0.3);
+      spray.position.copy(held!.noz); spray.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), held!.ndir); spray.scale.setScalar(0.6);
     }
   }
 
@@ -688,12 +693,12 @@ export class M4Shelf extends M1Placement {
     this.sceneRef.add(this.wallView.group);
   }
 
-  private clearShelf(): void {
+  private clearShelf(keepEnvironment = false): void {
     this.torn = null; this.leaving = null;
     for (const p of this.pinned) disposeStencilMesh(p.mesh);
     this.pinned = [];
     for (const sd of ['left', 'right'] as Side[]) { if (this.stencilMesh[sd]) disposeStencilMesh(this.stencilMesh[sd]!); this.stencilMesh[sd] = null; this.penMode[sd] = false; }
-    this.wallView?.dispose(); this.wallView = null; this.markerWall = null;
+    if (!keepEnvironment) { this.wallView?.dispose(); this.wallView = null; this.markerWall = null; }
     for (const side of ['left', 'right'] as Side[]) { this.markerMesh[side]?.removeFromParent(); this.markerMesh[side] = null; this.markerLast[side] = null; }
     for (const side of ['left', 'right'] as Side[]) {
       const h = this.held[side];
@@ -703,9 +708,7 @@ export class M4Shelf extends M1Placement {
     for (const side of ['left', 'right'] as Side[]) { this.heldCap[side]?.mesh.removeFromParent(); this.heldCap[side] = null; }
     for (const f of this.falling) f.mesh.removeFromParent();
     this.falling = [];
-    this.view?.dispose();
-    this.view = null;
-    this.shelf = null;
+    if (!keepEnvironment) { this.view?.dispose(); this.view = null; this.shelf = null; }
   }
 
   // ---------------- pro Frame ----------------
@@ -866,7 +869,9 @@ export class M4Shelf extends M1Placement {
         q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(rq);
       }
       held.ndir.set(0, 0, -1).applyQuaternion(q);
-      held.noz.set(this.canNozzleOffset[0], this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(rq).add(h.origin);
+      // Versatz: Mitte der Dosenoberseite (Sprühknopf) im Strahlsystem, x gespiegelt für die linke Hand; die Düsenöffnung sitzt eine Düsenlänge davor in Sprührichtung.
+      held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(rq).add(h.origin);
+      if (this.canAimMode === 'side') held.noz.addScaledVector(held.ndir, -CAN_NOZZLE_LOCAL.z);
       held.mesh.quaternion.copy(q);
       held.pos.copy(held.noz).sub(CAN_NOZZLE_LOCAL.clone().applyQuaternion(q));
       const sdt = this.fixedShakeDt ?? dt;

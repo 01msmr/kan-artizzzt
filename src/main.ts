@@ -45,13 +45,45 @@ if (id === 'gallery') {
     return app.start();
   });
 } else {
-  ui.innerHTML = `<div id="menu"><h2>Kan Artizzzt · M0 Spikes</h2>
-    <p>WebXR-Machbarkeit auf der Quest (siehe docs/SPIKES.md).</p>
-    <ul>${Object.entries(SPIKES).map(([k, s]) => `<li><a href="#${k}"><b>${s.title}</b></a><br>${s.desc}</li>`).join('')}</ul>
-    <p><a href="#gallery" style="color:#7cf"><b>Galerie</b></a> <span id="gcount" style="opacity:.7"></span><br>Gespeicherte Poster ansehen, als PNG herunterladen, weitermalen.</p>
-    <p style="opacity:.7">${buildInfo()}</p>
-    <p style="opacity:.7">WebXR: ${navigator.xr ? 'verfügbar' : 'NICHT verfügbar (kein Secure Context?)'}</p></div>`;
-  ui.style.maxWidth = 'none';
+  const MAIN = 'm4';
+  const old = Object.entries(SPIKES).filter(([k]) => k !== MAIN);
+  ui.innerHTML = `<div id="menu" style="text-align:center;margin:0 auto">
+    <h1 style="margin:.2em 0">Kan Artizzzt</h1>
+    <p style="opacity:.8;margin:0 0 1em">Graffiti-Poster in VR sprühen</p>
+    <button id="enter" disabled style="font-size:2em;padding:.6em 1.6em;border-radius:.6em;margin:.3em 0">Enter VR</button>
+    <div id="entermsg" style="opacity:.7;min-height:1.4em;margin:.4em 0">${navigator.xr ? 'VR-Unterstützung wird geprüft …' : 'WebXR nicht verfügbar (kein Secure Context oder Browser ohne VR).'}</div>
+    <p><a href="#${MAIN}" style="color:#7cf">Ohne VR öffnen (Desktop/iPad)</a> · <a href="#gallery" style="color:#7cf"><b>Galerie</b></a> <span id="gcount" style="opacity:.7"></span></p>
+    <div style="text-align:left;max-width:34em;margin:1em auto;opacity:.9;line-height:1.5">
+      <b>So geht's</b><br>
+      • Poster aufhängen: Trigger auf zwei Eckpunkte, dann erscheinen Regal und Marker-Wand<br>
+      • Dose: Grip am Regal drücken = nehmen (bleibt in der Hand), Grip erneut drücken = ablegen; Dose schütteln, Trigger sprüht<br>
+      • Köpfe: Dose in einer Hand, Kopf mit der anderen greifen und an die Düse halten; Thumbstick links/rechts wechselt den Kopf<br>
+      • A: rückgängig · Stick rechts drücken: wiederholen · Stick nach oben: speichern<br>
+      • Poster an der Ecke abziehen: in die Mappe = speichern, sonst zerknüllen
+    </div>
+    <p style="opacity:.7;font-size:.9em">${buildInfo()}</p>
+    <details style="opacity:.8;text-align:left;max-width:34em;margin:1em auto"><summary>Mess-Spikes und ältere Tests (Entwicklung)</summary>
+      <ul>${old.map(([k, s]) => `<li><a href="#${k}"><b>${s.title}</b></a><br>${s.desc}</li>`).join('')}</ul></details>
+  </div>`;
+  ui.style.cssText = 'left:0;top:0;right:0;bottom:0;max-width:none;overflow:auto;pointer-events:auto;padding:12px;box-sizing:border-box';
+  // Modul schon vorladen: Der Klick startet dann ohne Wartezeit die VR-Session (Nutzergeste bleibt gültig).
+  const mod = SPIKES[MAIN].load();
+  const btn = document.getElementById('enter') as HTMLButtonElement, msg = document.getElementById('entermsg')!;
+  navigator.xr?.isSessionSupported('immersive-vr').then((ok) => {
+    btn.disabled = !ok;
+    msg.textContent = ok ? '' : 'Dieses Gerät unterstützt keine VR-Session. Auf der Quest im Quest Browser öffnen.';
+  }).catch(() => { msg.textContent = 'VR-Unterstützung konnte nicht geprüft werden.'; });
+  btn.onclick = async () => {
+    btn.disabled = true; msg.textContent = 'Starte …';
+    try {
+      const spike = await mod;
+      const app = new App(spike);
+      (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, cone, sfx, store: { PosterStore } };
+      history.replaceState(null, '', `#${MAIN}`);        // ohne hashchange, die Seite bleibt
+      await app.start();
+      await app.enterVr();
+    } catch (e) { msg.textContent = `Start fehlgeschlagen: ${String(e)}`; btn.disabled = false; }
+  };
 }
 
 if (!id) {
