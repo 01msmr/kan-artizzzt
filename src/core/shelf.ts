@@ -9,6 +9,8 @@ export interface CanSlot {
   pos: Vec3;
   can: CanState | null;
   respawnIn: number;
+  /** Die aus diesem Slot genommene Dose, solange sie unterwegs ist: Solange sie nicht leer ist, erscheint keine neue Dose. */
+  out?: CanState | null;
 }
 
 export interface CapSlot { id: string; capId: string; pos: Vec3; }
@@ -74,6 +76,7 @@ export class WallShelf {
     const can = s.can;
     if (!can) return null;
     s.can = null;
+    s.out = can;
     s.respawnIn = this.respawnSec;
     can.opened = true;                                   // Schutzkappe ab, für immer
     return can;
@@ -84,22 +87,21 @@ export class WallShelf {
    * in den nächsten freien Slot ihrer Farbe in Reichweite. Leere Dosen gehören nur in den Eimer. Sonst `rejected` (fällt zu Boden).
    */
   returnCan(can: CanState, localPos: Vec3): ReturnResult {
-    if (distance(this.binPos, localPos) <= this.binRadius) return { kind: 'bin' };
+    if (distance(this.binPos, localPos) <= this.binRadius) {
+      for (const s of this.canSlots) if (s.out === can) s.out = null;          // weggeworfen: Der Platz darf sich wieder füllen
+      return { kind: 'bin' };
+    }
     if (can.empty) return { kind: 'rejected' };
     let best: CanSlot | null = null;
     let bestD = this.snapRadius;
     for (const s of this.canSlots) {
-      if (s.colorId !== can.colorId) continue;
-      if (s.can && s.can.opened) continue;                  // dort steht schon eine angebrochene Dose
-      const d = distance(s.pos, localPos) + (s.can ? 1e-6 : 0);   // freie Plätze zuerst
+      if (s.colorId !== can.colorId || s.can) continue;
+      const d = distance(s.pos, localPos);
       if (d <= bestD) { best = s; bestD = d; }
     }
     if (!best) return { kind: 'rejected' };
-    if (best.can) {                                         // frisch aufgefüllte Ersatzdose: die zurückgestellte (angebrochene) tritt an ihre Stelle
-      const r = this.reserve.get(can.colorId) ?? 0;
-      if (Number.isFinite(r)) this.reserve.set(can.colorId, r + 1);
-    }
     best.can = can;
+    best.out = null;
     best.respawnIn = 0;
     return { kind: 'slot', slotId: best.id };
   }
@@ -108,6 +110,7 @@ export class WallShelf {
   tick(dt: number): void {
     for (const s of this.canSlots) {
       if (s.can || s.respawnIn <= 0) continue;
+      if (s.out && !s.out.empty) continue;                  // die Dose ist noch nicht leer: noch keine neue
       s.respawnIn -= dt;
       if (s.respawnIn > 0) continue;
       const left = this.reserve.get(s.colorId) ?? 0;
