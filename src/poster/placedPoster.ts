@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SegmentPainter } from '../common/painter';
+import { premultipliedMaterial, SegmentPainter } from '../common/painter';
 import { PaintSession } from './paintSession';
 import { corner, rayPlane, toUV, type Corner, type PosterRect } from '../core/posterMath';
 import { distance, type Vec3 } from '../core/vec';
@@ -42,6 +42,8 @@ export class PlacedPoster {
   private sketchMesh: THREE.Mesh;
   private tapes: THREE.Mesh[] = [];
   private handles = new Map<Corner, THREE.Mesh>();
+  private tapePatches: THREE.Mesh[] = [];
+  private wallTex: { tex: THREE.Texture; W: number; H: number } | null = null;
   private slapT = -1;
   private hovered: Corner | null = null;
 
@@ -50,8 +52,8 @@ export class PlacedPoster {
     const unit = new THREE.PlaneGeometry(1, 1);
     this.paper = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: 0xf4f1ea }));
     this.paper.position.z = -0.0005;
-    this.paintMesh = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false }));
-    this.sketchMesh = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ transparent: true, premultipliedAlpha: true, depthWrite: false }));
+    this.paintMesh = new THREE.Mesh(unit, premultipliedMaterial());
+    this.sketchMesh = new THREE.Mesh(unit, premultipliedMaterial());
     this.paper.renderOrder = 0; this.sketchMesh.renderOrder = 1; this.paintMesh.renderOrder = 2;     // Papier, Vorzeichnung, Farbe
     this.group.add(this.paper, this.sketchMesh, this.paintMesh);
 
@@ -86,6 +88,38 @@ export class PlacedPoster {
       this.tapes[i].position.set(sx * (width / 2 - inset), sy * (height / 2 - inset), 0.002);
       this.tapes[i].rotation.z = sx * sy * 0.7;
       this.handles.get(c)!.position.set(sx * width / 2, sy * height / 2, 0.004);
+    });
+    this.refreshTapePatches();
+  }
+
+  /**
+   * Klebestreifen mitlackieren: Über jedem Streifen liegt ein Stück der Wandschicht (gleiche Textur, UV nach der Lage des Streifens), das den dort
+   * aufgefangenen Farbnebel zeigt. Die Streifen gehören zum Poster und verschwinden mit ihm.
+   */
+  paintTapes(tex: THREE.Texture, W: number, H: number): void {
+    this.wallTex = { tex, W, H };
+    this.refreshTapePatches();
+  }
+
+  private refreshTapePatches(): void {
+    for (const p of this.tapePatches) { p.removeFromParent(); p.geometry.dispose(); (p.material as THREE.Material).dispose(); }
+    this.tapePatches = [];
+    if (!this.wallTex) return;
+    const { tex, W, H } = this.wallTex;
+    this.tapes.forEach((tape) => {
+      const g = tape.geometry.clone();
+      const pos = g.getAttribute('position'), uv = new Float32Array(pos.count * 2);
+      const c = Math.cos(tape.rotation.z), s = Math.sin(tape.rotation.z);
+      for (let i = 0; i < pos.count; i++) {
+        const x = tape.position.x + c * pos.getX(i) - s * pos.getY(i), y = tape.position.y + s * pos.getX(i) + c * pos.getY(i);
+        uv[i * 2] = (x + W / 2) / W; uv[i * 2 + 1] = (y + H / 2) / H;
+      }
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const m = premultipliedMaterial(); m.map = tex;
+      const patch = new THREE.Mesh(g, m);
+      patch.position.z = 0.0006; patch.renderOrder = 4;
+      tape.add(patch);
+      this.tapePatches.push(patch);
     });
   }
 
@@ -165,6 +199,7 @@ export class PlacedPoster {
   }
 
   dispose(): void {
+    for (const p of this.tapePatches) { p.geometry.dispose(); (p.material as THREE.Material).dispose(); }
     this.group.removeFromParent();
     this.paint.dispose();
   }

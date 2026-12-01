@@ -19,6 +19,7 @@ import { disposeStencilMesh, makeStencilMesh, setStencilTint, TINT_NORMAL, TINT_
 import { toUV } from '../core/posterMath';
 import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerWallView';
 import { M1Placement } from './m1-placement';
+import { edgeDistanceM, extendedHit, WALL_PX_PER_M, WallLayer } from '../poster/wallLayer';
 
 type Side = 'left' | 'right';
 interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number; /** Düsenöffnung (Weltposition) und Sprührichtung: der Strahl beginnt dort und geht entlang der Düse. */ noz: THREE.Vector3; ndir: THREE.Vector3 }
@@ -155,6 +156,8 @@ export class M4Shelf extends M1Placement {
   private quickLatch: Record<Side, boolean> = { left: false, right: false };
   private lastReport2 = 0;
   private sceneRef!: THREE.Scene;
+  /** Farbnebel neben dem Poster: je Poster eine Wandschicht, bleibt nach dem Abnehmen stehen (bis zum Ende der Session). */
+  private wallLayers = new Map<PlacedPoster, WallLayer>();
   /** Testsetting: zeigt für die Hand mit der Dose die Lage des echten Controllers (Modell, Achsen, Zielstrahl, Griffachse, Sprührichtung). */
   showController = new URLSearchParams(location.search).has('ctrl');
   private gizmo: Record<Side, THREE.Group | null> = { left: null, right: null };
@@ -738,6 +741,7 @@ export class M4Shelf extends M1Placement {
     view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x), sides.map((s) => this.capHover[s]).filter((x): x is string => !!x));
     view.sync();
     this.wallView?.sync();
+    for (const w of this.wallLayers.values()) w.flush();
     this.updateGizmo(app);
     this.report2(app);
   }
@@ -871,9 +875,9 @@ export class M4Shelf extends M1Placement {
       // Der Strahl beginnt an der Düsenöffnung und geht entlang der Düse (nach vorn, wie der Controller zeigt).
       let q: THREE.Quaternion;
       if (this.canAimMode === 'side') {
-        // Dosenbasis im Grip-Raum: y' = Dosenachse (grün, um canAxisTiltDeg Richtung blau gedreht), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
+        // Dosenbasis im Grip-Raum: y' = Dosenoberseite, entgegen der Achse (grün, um canAxisTiltDeg Richtung blau gedreht; die Achse bleibt, nur die Orientierung ist umgekehrt), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
         const t = THREE.MathUtils.degToRad(this.canAxisTiltDeg), sd = side === 'right' ? -1 : 1;   // rechte Hand sprüht nach links (−x)
-        const y = new THREE.Vector3(0, Math.cos(t), Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
+        const y = new THREE.Vector3(0, -Math.cos(t), -Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
         q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(h.gripQuat);
         held.ndir.set(0, 0, -1).applyQuaternion(q);
         held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(h.gripQuat).add(h.gripPos);
@@ -971,11 +975,13 @@ export class M4Shelf extends M1Placement {
 
     const xrNow = app.renderer.xr.isPresenting;
     const o = xrNow ? tup(held.noz) : tup(h.origin), d = xrNow ? tup(held.ndir) : tup(h.dir);      // XR: Strahl aus der Düsenöffnung entlang der Düse
+    const eh = extendedHit(poster.rect, o, d);                                                       // Poster samt Rand (Wandschicht)
+    const wall0 = this.wallLayers.get(poster);
+    if (!eh) { poster.paint.end(side); wall0?.end(side); return; }
     const hit = poster.intersect(o, d);
-    if (!hit) { poster.paint.end(side); return; }
 
     const cap = capById(held.can.capId);
-    const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
+    const dist = xrNow ? eh.t : DESKTOP_DIST;
     const sp = computeSpray(dist, cap, trig, dt);
     let factor = tick.flow / Math.max(trig, 1e-3);            // Druck und Durchmischung der Dose
     // Spucken (ungeschüttelt oder wenig Druck): Aussetzer und Spritzer im Strich
@@ -984,29 +990,63 @@ export class M4Shelf extends M1Placement {
       if (r < 0.45 * tick.sputter) factor *= 0.08;
       else if (r > 1 - 0.25 * tick.sputter) factor *= 3;
     }
+    const flow = Math.min(0.98, sp.flow * factor);
     // Fan: Hauptachse folgt dem Controller-Roll (x-Achse des Controllers, auf die Posterebene projiziert)
     let angle = 0;
-    if (cap.rollSensitive && app.renderer.xr.isPresenting) {
+    if (cap.rollSensitive && xrNow) {
       const x = new THREE.Vector3(1, 0, 0).applyQuaternion(h.rayQuat);
       const r = poster.rect;
       angle = Math.atan2(x.x * r.up[0] + x.y * r.up[1] + x.z * r.up[2], x.x * r.right[0] + x.y * r.right[1] + x.z * r.right[2]);
     }
     // Runde Köpfe: Kegel-Pinsel. In XR aus der echten Düsenpose (Neigung gegen die Wand → schräge Schnittebene des Sprühkegels),
     // am Desktop senkrecht in festem Abstand. Der Fan behält vorerst seinen elliptischen Fleck (Sonderfall, folgt).
-    let cone: ConeSpec | undefined;
-    if (!cap.rollSensitive) {
-      const pose = app.renderer.xr.isPresenting ? poseFromRay(o, d, poster.rect, poster.pxPerM, APEX_BACK_M) : { ax: 0, ay: 0, h: (DESKTOP_DIST + APEX_BACK_M) * poster.pxPerM };
-      if (pose) cone = coneSpec(pose, cap.coneDeg, poster.pxPerM);
-    }
-    poster.paint.extend(side, {
-      cone,
-      x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow: Math.min(0.98, sp.flow * factor),
-      color: colorHex(held.can.colorId), brush: { soft: cap.soft, grain: cap.grain }, dripFactor: cap.dripFactor,
-      angle, aspect: cap.ovalAspect, dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,
-      masks: cone ? this.stencilMasks(app, side) : undefined,
-    });
+    const conePx = (ppm: number): ConeSpec | undefined => {
+      if (cap.rollSensitive) return undefined;
+      const pose = xrNow ? poseFromRay(o, d, poster.rect, ppm, APEX_BACK_M) : { ax: 0, ay: 0, h: (DESKTOP_DIST + APEX_BACK_M) * ppm };
+      return pose ? coneSpec(pose, cap.coneDeg, ppm) : undefined;
+    };
+    const color = colorHex(held.can.colorId), brush = { soft: cap.soft, grain: cap.grain };
+    const dwellFrames = xrNow ? 0 : DESKTOP_DWELL_FRAMES;
+
+    // Poster (innerhalb)
+    if (hit) {
+      const cone = conePx(poster.pxPerM);
+      poster.paint.extend(side, {
+        cone, x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow, color, brush, dripFactor: cap.dripFactor,
+        angle, aspect: cap.ovalAspect, dwellFrames, masks: cone ? this.stencilMasks(app, side) : undefined,
+      });
+    } else poster.paint.end(side);
+
+    // Wand und Klebestreifen: außerhalb des Posters, und am Rand, wo der Kegel über das Poster hinausreicht
+    const coneW = conePx(WALL_PX_PER_M);
+    const reachM = coneW ? coneW.reach / WALL_PX_PER_M : sp.radiusM;
+    if (!hit || edgeDistanceM(poster.rect, hit.uv) < reachM) {
+      poster.lock();                                          // Poster fest, sobald gesprüht wird (auch daneben)
+      const wall = this.wallLayerFor(app, poster);
+      const px = wall.px(eh.point);
+      wall.extend(side, { x: px.x, y: px.y, r: Math.max(0.6, sp.radiusM * WALL_PX_PER_M), flow, color, brush, cone: coneW, angle, aspect: cap.ovalAspect, dwellFrames });
+    } else wall0?.end(side);
+    if (!hit) { app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30); return; }
     poster.lock();
     app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30);
+  }
+
+  /** Wandschicht des Posters (entsteht beim ersten Sprühen am Rand oder daneben). */
+  private wallLayerFor(app: App, poster: PlacedPoster): WallLayer {
+    let w = this.wallLayers.get(poster);
+    if (!w) {
+      w = new WallLayer(app.renderer, poster.rect);
+      this.sceneRef.add(w.group);
+      poster.paintTapes(w.texture, w.ext.width, w.ext.height);
+      this.wallLayers.set(poster, w);
+    }
+    return w;
+  }
+
+  onSessionEnd(): void {
+    for (const w of this.wallLayers.values()) w.dispose();      // Wandfarbe gilt nur für die Session
+    this.wallLayers.clear();
+    super.onSessionEnd();
   }
 
   // ---------------- Anzeige ----------------

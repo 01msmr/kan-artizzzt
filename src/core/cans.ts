@@ -97,7 +97,7 @@ export class CanState {
     const pressure = f >= LOW_PRESSURE_FRACTION ? 1 : 0.2 + 0.8 * (f / LOW_PRESSURE_FRACTION);
     const q = this.quality;
     const mix = 0.55 + 0.45 * q;
-    const sputter = f < LOW_PRESSURE_FRACTION ? 0.7 : 1 - q;                  // Spucken: ungeschüttelt stark, leer fast immer
+    const sputter = f < LOW_PRESSURE_FRACTION ? 0.7 : (1 - q) * (1 - q);      // Spucken: ungeschüttelt stark, nach langem Schütteln kaum noch; fast leer: stark
     return {
       flow: Math.min(1, trigger * pressure * mix),
       consumedMl: consumed,

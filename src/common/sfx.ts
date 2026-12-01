@@ -161,7 +161,7 @@ export function createSprayVoice(ctx: BaseAudioContext, dest: AudioNode) {
     set(v: SprayVoice | null, t: number): void {
       if (!v || v.level <= 0) { amp.gain.setTargetAtTime(0, t, 0.02); return; }
       const air = v.air;
-      amp.gain.setTargetAtTime(Math.min(1, v.level) * v.gain * (air ? 0.35 : 1) * 1.5, t, 0.02);   // Level 1 ≈ RMS 0,25: der Master-Kompressor bleibt Sicherheitsnetz
+      amp.gain.setTargetAtTime(Math.min(1, v.level) * v.gain * (air ? 0.35 : 1) * 1.35, t, 0.02);   // Level 1 ≈ RMS 0,25: der Master-Kompressor bleibt Sicherheitsnetz
       bp.frequency.setTargetAtTime(air ? v.freq * 1.3 : v.freq, t, 0.03);
       bp.Q.setTargetAtTime(air ? 0.5 : v.q, t, 0.03);
       const s = Math.min(1, Math.max(0, v.sputter)) * 0.9;
