@@ -407,6 +407,15 @@ export class SegmentPainter {
     return true;
   }
 
+  /** Einzelnes Tröpfchen (Canvas-Pixel) direkt zeichnen, z. B. auf einer Schablone aufgefangene Farbe. */
+  addRaw(x: number, y: number, r: number, cr: number, cg: number, cb: number): void {
+    this.switchKind('drop');
+    this.dropBuf.push(x, y, r);
+    const last = this.dropRuns[this.dropRuns.length - 1];
+    if (last && last.r === cr && last.g === cg && last.b === cb) last.count++;
+    else this.dropRuns.push({ count: 1, r: cr, g: cg, b: cb });
+  }
+
   /** Zeichenart gewechselt: Anhängiges der anderen Art vorher zeichnen, damit die Reihenfolge der Striche stimmt. */
   private switchKind(kind: 'seg' | 'drop'): void {
     const pending = this.count > 0 || this.dropBuf.count > 0;
@@ -428,6 +437,11 @@ export class SegmentPainter {
       soft: this.material.uniforms.uSoft.value, seed, pxPerM: this.pxPerM, masks: s.masks,
     }, this.droplets, this.dropBuf);
     this.dropGenAcc += performance.now() - t0;
+    if (this.dropBuf.blockedMask.length) {                                      // auf Schablonen aufgefangen: dort lackieren
+      const bm = this.dropBuf.blockedMask, b = this.dropBuf.blocked;
+      for (let i = 0; i < bm.length; i++) bm[i].paint?.splat(b[i * 3], b[i * 3 + 1], b[i * 3 + 2], s.color.r, s.color.g, s.color.b);
+      bm.length = 0; b.length = 0;
+    }
     const n = this.dropBuf.count - before;
     if (n > 0) this.dropRuns.push({ count: n, r: s.color.r, g: s.color.g, b: s.color.b });
     if (this.dropBuf.count > 400000) this.flush(this.autoTarget ?? this.rt);      // Speicher bei langen Wiederholungen begrenzen

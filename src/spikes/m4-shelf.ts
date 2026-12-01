@@ -15,7 +15,8 @@ import type { MenuItem } from '../ui/menuModel';
 import { arcAzimuthClear, ARC_AZIMUTH_DEG, arcFrame } from '../walls/boundsWalls';
 import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
 import { nextStencil, STENCILS, stencilAt, stencilExtent, type StencilDef, type StencilMask } from '../core/stencils';
-import { disposeStencilMesh, makeStencilMesh, setStencilTint, TINT_NORMAL, TINT_READY } from '../shelf/stencilView';
+import { attachStencilPaint, disposeStencilMesh, makeStencilMesh, makeStencilShadow, setStencilShadow, setStencilTint, TINT_NORMAL, TINT_READY } from '../shelf/stencilView';
+import { StencilPaint } from '../shelf/stencilPaint';
 import { toUV } from '../core/posterMath';
 import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerWallView';
 import { M1Placement } from './m1-placement';
@@ -25,7 +26,7 @@ type Side = 'left' | 'right';
 interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number; /** Düsenöffnung (Weltposition) und Sprührichtung: der Strahl beginnt dort und geht entlang der Düse. */ noz: THREE.Vector3; ndir: THREE.Vector3 }
 interface HeldCap { capId: string; mesh: THREE.Group; pos: THREE.Vector3; dwell: number }
 /** Angeheftete Schablone auf dem Poster. */
-interface Pinned { def: StencilDef; mask: StencilMask; mesh: THREE.Group }
+interface Pinned { def: StencilDef; mask: StencilMask; mesh: THREE.Group; paint: StencilPaint }
 /** Poster in der Hand (von der Wand abgezogen). */
 interface Torn { side: Side; grab: Vec3; m0: THREE.Matrix4; delta: Vec3 }
 /** Poster verlässt die Szene: zerknüllt oder in die Mappe geschoben. */
@@ -147,6 +148,9 @@ export class M4Shelf extends M1Placement {
   penMode: Record<Side, boolean> = { left: false, right: false };
   private stencilMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
   private stencilLatch: Record<Side, boolean> = { left: false, right: false };
+  /** Farbe auf der gehaltenen Schablone je Hand und ihr Schatten auf der Wand. */
+  private stencilPaint: Record<Side, StencilPaint | null> = { left: null, right: null };
+  private stencilShadow: Record<Side, THREE.Group | null> = { left: null, right: null };
   private lastHandPos: Record<Side, Vec3 | null> = { left: null, right: null };
   private tap = { count: 0, first: 0, near: false, prevD: 1, clock: 0 };
   private handSpeed: Record<Side, number> = { left: 0, right: 0 };
@@ -484,7 +488,7 @@ export class M4Shelf extends M1Placement {
     const w = (uv.u - 0.5) * r.width, hh = (uv.v - 0.5) * r.height;
     const world: Vec3 = [0, 1, 2].map((i) => r.center[i] + r.right[i] * w + r.up[i] * hh + r.normal[i] * zm) as unknown as Vec3;
     return {
-      mask: { def, cx: uv.u * poster.painter.width, cy: uv.v * poster.painter.height, angle, zs: zm * poster.pxPerM, pxPerM: poster.pxPerM },
+      mask: { def, cx: uv.u * poster.painter.width, cy: uv.v * poster.painter.height, angle, zs: zm * poster.pxPerM, pxPerM: poster.pxPerM, paint: this.stencilPaint[side] ?? undefined },
       world, dz, angle, inside: uv.u >= -0.02 && uv.u <= 1.02 && uv.v >= -0.02 && uv.v <= 1.02,
     };
   }
@@ -545,12 +549,17 @@ export class M4Shelf extends M1Placement {
 
   private pinStencil(app: App, side: Side, pose: NonNullable<ReturnType<M4Shelf['stencilPose']>>): void {
     const poster = this.poster!, def = pose.mask.def, r = poster.rect;
-    const mask: StencilMask = { ...pose.mask, zs: PIN_Z_M * poster.pxPerM };
+    const paint = this.stencilPaint[side] ?? new StencilPaint(app.renderer, def);
+    this.stencilPaint[side] = null;                                   // die Hand bekommt beim nächsten Frame eine frische Schablone
+    const old = this.stencilMesh[side];
+    if (old) { old.userData.paint = undefined; paint.mesh.removeFromParent(); disposeStencilMesh(old); this.stencilMesh[side] = null; }
+    const mask: StencilMask = { ...pose.mask, zs: PIN_Z_M * poster.pxPerM, paint };
     const mesh = makeStencilMesh(def);
+    attachStencilPaint(mesh, paint);
     const w: Vec3 = [0, 1, 2].map((i) => pose.world[i] - r.normal[i] * Math.max(pose.dz, PIN_Z_M) + r.normal[i] * (PIN_Z_M + 0.003)) as unknown as Vec3;
     this.placeStencilMesh(mesh, w, pose.angle);
     this.sceneRef.add(mesh);
-    this.pinned.push({ def, mask, mesh });
+    this.pinned.push({ def, mask, mesh, paint });
     while (this.pinned.length > MAX_PINNED) disposeStencilMesh(this.pinned.shift()!.mesh);
     app.input.pulse(this.hand(app, side), 0.5, 40);
     app.sfx.once('slap', w);
@@ -559,7 +568,11 @@ export class M4Shelf extends M1Placement {
 
   private unpin(app: App, side: Side, e: Pinned): void {
     this.pinned.splice(this.pinned.indexOf(e), 1);
+    e.mesh.userData.paint = undefined; e.paint.mesh.removeFromParent();
     disposeStencilMesh(e.mesh);
+    const hm = this.stencilMesh[side];
+    if (hm) { disposeStencilMesh(hm); this.stencilMesh[side] = null; }   // entsorgt auch die Farbschicht der bisher gehaltenen Schablone
+    this.stencilPaint[side] = e.paint;                                // die Farbe bleibt auf der Schablone in der Hand
     this.stencilIdx = STENCILS.findIndex((x) => x.id === e.def.id);
     app.input.pulse(this.hand(app, side), 0.4, 40);
     app.sfx.once('tick', tup(this.hand(app, side).origin));
@@ -612,11 +625,40 @@ export class M4Shelf extends M1Placement {
     let m = this.stencilMesh[side];
     if (!m || m.userData.defId !== pose.mask.def.id) {
       if (m) disposeStencilMesh(m);
+      const keep = this.stencilPaint[side];
+      if (!keep || keep.def !== pose.mask.def.id) { keep?.dispose(); this.stencilPaint[side] = new StencilPaint(app.renderer, pose.mask.def); }
       m = makeStencilMesh(pose.mask.def); this.sceneRef.add(m); this.stencilMesh[side] = m;
+      attachStencilPaint(m, this.stencilPaint[side]!);
     }
     m.visible = !this.penMode[side];
     if (m.visible) { this.placeStencilMesh(m, pose.world, pose.angle); setStencilTint(m, canPin ? TINT_READY : TINT_NORMAL); }
+    this.updateStencilShadow(app, side, m.visible ? pose : null, canPin);
     this.markerStep(app, side, this.penMode[side]);
+  }
+
+  /** Schatten der losen Schablone auf der Wand (Licht = Kopf): Position perspektivisch, weicher und blasser mit dem Abstand. */
+  private updateStencilShadow(app: App, side: Side, pose: NonNullable<ReturnType<M4Shelf['stencilPose']>> | null, canPin: boolean): void {
+    let sh = this.stencilShadow[side];
+    const poster = this.poster;
+    const show = !!pose && !!poster && app.renderer.xr.isPresenting && pose.dz > 0.012 && !canPin;
+    if (!show) { if (sh) sh.visible = false; return; }
+    const r = poster!.rect, n = new THREE.Vector3(...r.normal), c = new THREE.Vector3(...r.center);
+    const cam = app.renderer.xr.getCamera(); cam.updateMatrixWorld();
+    const hp = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    const hh = hp.clone().sub(c).dot(n), dz = pose!.dz;
+    if (hh <= dz + 0.05) { if (sh) sh.visible = false; return; }          // Kopf nicht vor der Schablone: kein Schatten
+    if (!sh || sh.userData.defId !== pose!.mask.def.id) {
+      if (sh) disposeStencilMesh(sh);
+      sh = makeStencilShadow(pose!.mask.def); this.sceneRef.add(sh); this.stencilShadow[side] = sh;
+    }
+    const S = new THREE.Vector3(...pose!.world);
+    const S0 = S.clone().addScaledVector(n, -S.clone().sub(c).dot(n)), H0 = hp.clone().addScaledVector(n, -hh);
+    const k = hh / (hh - dz);                                             // perspektivische Vergrößerung vom Kopf aus
+    const P = H0.clone().add(S0.sub(H0).multiplyScalar(k)).addScaledVector(n, 0.0045);
+    this.placeStencilMesh(sh, [P.x, P.y, P.z], pose!.angle);
+    sh.scale.setScalar(k);
+    sh.visible = true;
+    setStencilShadow(sh, dz * 0.35, 0.4 / (1 + dz * 6));
   }
 
   menu(app: App): MenuItem[] {
@@ -703,7 +745,7 @@ export class M4Shelf extends M1Placement {
     this.torn = null; this.leaving = null;
     for (const p of this.pinned) disposeStencilMesh(p.mesh);
     this.pinned = [];
-    for (const sd of ['left', 'right'] as Side[]) { if (this.stencilMesh[sd]) disposeStencilMesh(this.stencilMesh[sd]!); this.stencilMesh[sd] = null; this.penMode[sd] = false; }
+    for (const sd of ['left', 'right'] as Side[]) { if (this.stencilMesh[sd]) disposeStencilMesh(this.stencilMesh[sd]!); this.stencilMesh[sd] = null; this.penMode[sd] = false; this.stencilPaint[sd] = null; if (this.stencilShadow[sd]) { disposeStencilMesh(this.stencilShadow[sd]!); this.stencilShadow[sd] = null; } }
     if (!keepEnvironment) { this.wallView?.dispose(); this.wallView = null; this.markerWall = null; }
     for (const side of ['left', 'right'] as Side[]) { this.markerMesh[side]?.removeFromParent(); this.markerMesh[side] = null; this.markerLast[side] = null; }
     for (const side of ['left', 'right'] as Side[]) {
@@ -742,6 +784,8 @@ export class M4Shelf extends M1Placement {
     view.sync();
     this.wallView?.sync();
     for (const w of this.wallLayers.values()) w.flush();
+    for (const sd of ['left', 'right'] as Side[]) this.stencilPaint[sd]?.flush();
+    for (const p of this.pinned) p.paint.flush();
     this.updateGizmo(app);
     this.report2(app);
   }
@@ -832,6 +876,7 @@ export class M4Shelf extends M1Placement {
     const hc = this.heldCap[side];
     if ((held || hc) && this.markerMesh[side]) this.markerMesh[side]!.visible = false;
     if ((held || hc) && this.stencilMesh[side]) this.stencilMesh[side]!.visible = false;
+    if ((held || hc) && this.stencilShadow[side]) this.stencilShadow[side]!.visible = false;      // die Dosenhand hat keine Schablone, also auch keinen Schatten
     if (hc) { this.hover[side] = null; this.capHover[side] = null; this.handleCap(app, side, dt, hc); return; }
 
     let justGrabbed = false;

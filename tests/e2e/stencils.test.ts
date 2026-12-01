@@ -154,4 +154,35 @@ describe('Schablonen', () => {
     await frames(page, 3);
     expect(await sp<number>(page, 's.pinned.length')).toBe(0);
   });
+
+  it('Lose Schablone mit Abstand wirft einen Schatten auf die Wand, angeheftet nicht; Farbe bleibt auf der Schablone hängen', async () => {
+    const { page, errors } = await setup(env, 'm4');
+    await frames(page, 3);
+    await stick(page, 1);                                                        // gerade Kante
+    await freeHand(page, 0, 1.4, 0.15); await frames(page, 4);                   // 15 cm vor der Wand, lose
+    const shadow = () => sp<boolean>(page, '!!s.stencilShadow.right && s.stencilShadow.right.visible');
+    // Kopf (Licht) steht im Test nahe der Wand; der Schatten braucht Abstand zwischen Kopf und Schablone
+    await sp(page, 'window.__kan.app.renderer.xr.getCamera().position.set(0, 1.5, 0)');
+    await frames(page, 3);
+    expect(await shadow()).toBe(true);
+    await freeHand(page, 0, 1.4, 0.01); await frames(page, 3);
+    await trigger(page, 'right', 1); await frames(page, 3); await trigger(page, 'right', 0); await frames(page, 3);
+    expect(await sp<number>(page, 's.pinned.length')).toBe(1);
+    await frames(page, 3);
+    expect(await shadow()).toBe(false);
+    // Spray von der linken Hand auf die Kante: unterhalb landet Farbe auf der Schablone
+    await grab(page, 'left', 'can-red');
+    await page.evaluate(() => { (window as any).__kan.spike.held.left.can.shaken = 1; });
+    await moveTo(page, 'left', [0, 1.34, -4.4], [0, 1.34, -5]);
+    await ctl(page, 'left', 'updateButtonValue', 'squeeze', 1); await frames(page, 2);
+    await trigger(page, 'left', 1); await frames(page, 12); await trigger(page, 'left', 0); await frames(page, 4);
+    const onStencil = await page.evaluate(() => {
+      const k = (window as any).__kan; const p = k.spike.pinned[0].paint.painter; const buf = new Uint8Array(p.width * p.height * 4);
+      k.app.renderer.readRenderTargetPixels(p.rt, 0, 0, p.width, p.height, buf);
+      let n = 0; for (let i = 3; i < buf.length; i += 4) if (buf[i] > 30) n++;
+      return n;
+    });
+    expect(onStencil).toBeGreaterThan(50);
+    expect(errors).toEqual([]);
+  });
 });
