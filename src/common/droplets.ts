@@ -176,6 +176,7 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const sdist = ph / -dz;
     const wx = nx + dx * sdist, wy = ny + dy * sdist;
     if (Math.hypot(wx - hx, wy - hy) > reach) return;               // außerhalb der Reichweite (Begrenzung der Spur)
+    let scatterPx = 0;                                              // Streuung dieses Tröpfchens (nur an der Kante einer Schablone, siehe SCATTER)
     if (masks) {                                                    // Strahl ↔ Schablonenebene (Höhe zs über der Wand)
       for (const m of masks) {
         if (m.zs >= ph) continue;                                   // Schablone hinter der Düse: wirkt nicht
@@ -185,13 +186,11 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
           if (m.paint) { const [u, v] = maskLocal(m, sx, sy); out.blockedMask.push(m); out.blocked.push(u, v, r / s.pxPerM); }
           return;
         }
+        const sg = SCATTER * Math.max(m.zs, 0), d = 5 * sg;           // nur Tröpfchen nahe der Kante dieser Schablone werden von ihr beeinflusst
+        if (sg > 0.25 && sg > scatterPx && (maskBlocks(m, sx + d, sy) || maskBlocks(m, sx - d, sy) || maskBlocks(m, sx, sy + d) || maskBlocks(m, sx, sy - d))) scatterPx = sg;
       }
     }
-    if (masks) {                                                    // Streuung zwischen Schablone und Wand (siehe SCATTER)
-      let zmax = 0;
-      for (const m of masks) if (m.zs < ph && m.zs > zmax) zmax = m.zs;
-      if (zmax > 0) { const sg = SCATTER * zmax; out.push(wx + gauss() * sg, wy + gauss() * sg, r); stats.count++; stats.area += Math.PI * r * r; return; }
-    }
+    if (scatterPx > 0) { out.push(wx + gauss() * scatterPx, wy + gauss() * scatterPx, r); stats.count++; stats.area += Math.PI * r * r; return; }
     out.push(wx, wy, r);
     stats.count++; stats.area += Math.PI * r * r;
   };

@@ -168,6 +168,20 @@ describe('Tröpfchen mit Schablone', () => {
     expect(gap.slice(6, 22).filter((v) => v > 0.1 && v < 0.9).length).toBeGreaterThanOrEqual(5);   // breiter Übergang (kein Sprung)
   });
 
+  it('Eine entfernte lose Schablone verschmiert die Kante einer fixierten nicht (Streuung nur an der eigenen Kante)', () => {
+    const rowsBelow = (masks: StencilMask[]) => {
+      let below = 0, all = 0;
+      for (let seed = 0; seed < 40; seed++) {
+        const { b } = run(seg(masks, { seed, poseA: [0, 0, 256], poseB: [0, 0, 256], ay: 506, by: 506, reach: 900 }));
+        for (const [, y] of pts(b)) { all++; if (y < 500 - 2) below++; }
+      }
+      return below / Math.max(all, 1);
+    };
+    const pinned = mkMask('edge', 5);                                                       // fixiert: 4 mm über der Wand
+    const farLoose = mkMask('edge', 150, { cx: 2000, cy: 2000 });                           // lose in der Luft, weit weg vom Spray
+    expect(rowsBelow([pinned, farLoose])).toBeLessThan(rowsBelow([pinned]) * 1.5 + 0.002);   // Kante der fixierten bleibt scharf
+  });
+
   it('Schablone hinter der Düse (höher als die Düse) wirkt nicht; keine Schablone = unverändert', () => {
     const free = run(base({ flow: 0.6 }));
     const behind = run(seg([mkMask('edge', 200)]));               // Düse auf 128 px
