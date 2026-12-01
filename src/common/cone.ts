@@ -66,10 +66,10 @@ export function poseFromRay(origin: Vec3, dir: Vec3, rect: PosterRect, pxPerM: n
 }
 
 /**
- * Abstand des virtuellen Kegelscheitels hinter der Düsenöffnung (Meter): Direkt an der Düse ist der Strahl schon etwas breit (Standard ca. 6 mm Radius),
- * danach wächst die Breite mit dem Abstand (Radius = tan β · (Abstand + Scheitel)).
+ * Abstand des Kegelscheitels hinter der Düsenöffnung (Meter). 0: Der Kegel beginnt genau am Düsenauslass, die Breite ist dort null und wächst
+ * linear mit dem Abstand (Radius = tan β · Abstand). Bleibt als Stellschraube, falls der Strahl nahe der Düse eine Grundbreite bekommen soll.
  */
-export const APEX_BACK_M = 0.06;
+export const APEX_BACK_M = 0;
 
 export function coneSpec(pose: ConePose, coneDeg: number, pxPerM: number): ConeSpec {
   const beta = (coneDeg * Math.PI) / 360;
