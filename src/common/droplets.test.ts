@@ -147,6 +147,27 @@ describe('Tröpfchen mit Schablone', () => {
     expect(far).toBeGreaterThan(near * 5 + 0.01);                  // deutlich weicher
   });
 
+  it('Kante mit Abstand (ideale Punktquelle): Dichte steigt von unter der Schablone zu daneben allmählich an, an der Wand scharf', () => {
+    // Profil quer zur Kante in 1-mm-Schritten relativ zum Spray ohne Schablone (Düse 20 cm hoch, 1 px ≈ 0,78 mm)
+    const bins = (masks: StencilMask[]) => {
+      const out = new Array(30).fill(0);                               // −15 … +15 mm um die Kante (y = 500)
+      for (let seed = 0; seed < 80; seed++) {
+        const { b } = run(seg(masks, { seed, poseA: [0, 0, 256], poseB: [0, 0, 256], ay: 506, by: 506, reach: 900 }));
+        for (const [, y] of pts(b)) { const i = Math.floor((y - 500) / (PX / 1000) + 15); if (i >= 0 && i < 30) out[i]++; }
+      }
+      return out;
+    };
+    const free = bins([]);
+    const ratio = (zsMm: number) => bins([mkMask('edge', zsMm * PX / 1000)]).map((v, i) => v / Math.max(free[i], 1));
+    const wall = ratio(0), gap = ratio(30);
+    expect(wall.slice(0, 13).every((v) => v < 0.03)).toBe(true);        // direkt an der Wand: scharf, nichts unter der Kante
+    expect(wall.slice(17).every((v) => v > 0.93)).toBe(true);           // und daneben volle Dichte
+    expect(gap[8]).toBeGreaterThan(0.01); expect(gap[8]).toBeLessThan(0.3);   // mit Abstand: Tröpfchen auch unter der Kante (7 mm)
+    for (let i = 6; i < 24; i += 3) expect(gap[i + 3]).toBeGreaterThanOrEqual(gap[i] - 0.08);   // steigt allmählich an
+    expect(gap[26]).toBeGreaterThan(0.9);                                 // daneben volle Dichte
+    expect(gap.slice(6, 22).filter((v) => v > 0.1 && v < 0.9).length).toBeGreaterThanOrEqual(5);   // breiter Übergang (kein Sprung)
+  });
+
   it('Schablone hinter der Düse (höher als die Düse) wirkt nicht; keine Schablone = unverändert', () => {
     const free = run(base({ flow: 0.6 }));
     const behind = run(seg([mkMask('edge', 200)]));               // Düse auf 128 px
