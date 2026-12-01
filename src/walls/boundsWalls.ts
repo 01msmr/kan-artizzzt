@@ -171,4 +171,32 @@ export function arcFrame(center: readonly [number, number], fwd: Vec3, radius: n
   const right = normalize(cross([0, 1, 0], normal));
   return { origin, right, normal };
 }
+
+type V2 = readonly [number, number];
+const segPointDist = (p: V2, a: V2, b: V2): number => {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz));
+};
+/** Abstand zweier Strecken in der Grundrissebene (x/z); 0, wenn sie sich kreuzen. */
+export function segmentDistance2D(a0: V2, a1: V2, b0: V2, b1: V2): number {
+  const o = (p: V2, q: V2, r: V2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  if (o(a0, a1, b0) * o(a0, a1, b1) < 0 && o(b0, b1, a0) * o(b0, b1, a1) < 0) return 0;
+  return Math.min(segPointDist(a0, b0, b1), segPointDist(a1, b0, b1), segPointDist(b0, a0, a1), segPointDist(b1, a0, a1));
+}
+
+/**
+ * Kleinster Azimut ab `startDeg` (in 5°-Schritten bis 120°), bei dem ein Element der Halbbreite `half` im Bogen (arcFrame) mindestens `gap` Abstand
+ * von der Postergrundlinie (Mitte ± right·w/2, x/z) hat. `sign` = +1 rechts (Regal), −1 links (Marker-Wand).
+ */
+export function arcAzimuthClear(center: readonly [number, number], fwd: Vec3, radius: number, sign: 1 | -1, poster: { center: Vec3; right: Vec3; width: number }, half: number, gap: number, startDeg = ARC_AZIMUTH_DEG): number {
+  const a0: V2 = [poster.center[0] - poster.right[0] * poster.width / 2, poster.center[2] - poster.right[2] * poster.width / 2];
+  const a1: V2 = [poster.center[0] + poster.right[0] * poster.width / 2, poster.center[2] + poster.right[2] * poster.width / 2];
+  for (let az = startDeg; az <= 120; az += 5) {
+    const f = arcFrame(center, fwd, radius, sign * az);
+    const b0: V2 = [f.origin[0] - f.right[0] * half, f.origin[2] - f.right[2] * half], b1: V2 = [f.origin[0] + f.right[0] * half, f.origin[2] + f.right[2] * half];
+    if (segmentDistance2D(a0, a1, b0, b1) >= gap) return az;
+  }
+  return 120;
+}
 void add;

@@ -12,7 +12,7 @@ import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
 import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
-import { ARC_AZIMUTH_DEG, arcFrame } from '../walls/boundsWalls';
+import { arcAzimuthClear, ARC_AZIMUTH_DEG, arcFrame } from '../walls/boundsWalls';
 import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
 import { nextStencil, STENCILS, stencilAt, stencilExtent, type StencilDef, type StencilMask } from '../core/stencils';
 import { disposeStencilMesh, makeStencilMesh, setStencilTint, TINT_NORMAL, TINT_READY } from '../shelf/stencilView';
@@ -665,7 +665,10 @@ export class M4Shelf extends M1Placement {
     let wallFrame: { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 };
     if (this.wallSource === 'air' && this.airWallPlane) {
       const radius = Math.hypot(r.center[0] - this.airCenter[0], r.center[2] - this.airCenter[1]);
-      const sf = arcFrame(this.airCenter, this.airFwd, radius, ARC_AZIMUTH_DEG), mf = arcFrame(this.airCenter, this.airFwd, radius, -ARC_AZIMUTH_DEG);
+      // Immer außerhalb des Posters: Der Bogen-Winkel wächst, bis Regal bzw. Marker-Wand (Halbbreite) den Abstand zur Postergrundlinie einhalten
+      const azS = arcAzimuthClear(this.airCenter, this.airFwd, radius, 1, r, (6 * 0.12 + 0.1) / 2, SHELF_GAP, ARC_AZIMUTH_DEG);
+      const azW = arcAzimuthClear(this.airCenter, this.airFwd, radius, -1, r, 0.25, SHELF_GAP, ARC_AZIMUTH_DEG);
+      const sf = arcFrame(this.airCenter, this.airFwd, radius, azS), mf = arcFrame(this.airCenter, this.airFwd, radius, -azW);
       shelfFrame = { origin: [sf.origin[0], SHELF_BOTTOM_Y, sf.origin[2]], right: sf.right, up: [0, 1, 0], normal: sf.normal };
       wallFrame = { origin: [mf.origin[0], WALL_ORIGIN_Y, mf.origin[2]], right: mf.right, up: [0, 1, 0], normal: mf.normal };
     } else {
