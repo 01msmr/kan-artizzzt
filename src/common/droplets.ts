@@ -13,7 +13,7 @@
  * auf die Nachbarpixel (Deckung bleibt erhalten, das Korn entspricht der echten Poisson-Statistik); gröbere Tröpfchen (Spritzer) sind echte Scheiben.
  */
 
-import { maskBlocks, type StencilMask } from '../core/stencils';
+import { maskBlocks, maskLocal, type StencilMask } from '../core/stencils';
 
 export interface DropletConfig {
   /** Median des Tröpfchenradius (mm) der feinen Hauptmenge und Streuung (σ der Log-Normalverteilung). */
@@ -50,6 +50,9 @@ export class DropletBuffer {
     const i = this.count++ * 3;
     this.data[i] = x; this.data[i + 1] = y; this.data[i + 2] = r;
   }
+  /** Auf einer Schablone aufgefangene Tröpfchen: die Schablone und (u, v, Radius in m) je Tröpfchen. Der Aufrufer leert sie nach dem Weiterreichen. */
+  blockedMask: StencilMask[] = [];
+  blocked: number[] = [];
   clear(): void { this.count = 0; }
 }
 
@@ -72,7 +75,13 @@ export function hashSeed(...v: number[]): number {
 }
 
 const TABLE = 32;
-const ORIFICE_RADIUS_MM = 1;
+/**
+ * Streuung hinter der Schablone: Die Düse ist eine ideale Punktquelle, ein Tröpfchen fliegt also geradlinig bis zur Schablonenebene (hier wird entschieden, ob es
+ * durchkommt). Auf dem Rest des Wegs zur Wand (Abstand zs) wird es von der mitgerissenen Luft seitlich abgelenkt: Seitenversatz ~ N(0, (SCATTER · zs)²).
+ * Dichte der Tröpfchen steigt so von unter der Schablone zu neben ihr allmählich an (Tröpfchen bleiben scharf), die Breite des Übergangs wächst mit dem Abstand zur
+ * Wand und ist an der Wand null (scharfe Kante).
+ */
+const SCATTER = 0.1;
 const fr = Math.fround;
 
 /** Profil des Kegels: 1 im Kern, weicher Abfall zum Rand (Breite im Winkelraum: β · soft, mindestens ein Zwanzigstel). */
@@ -165,18 +174,23 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const dz = a2 * ct + st * (sp * e22);
     if (dz > -1e-4) return;                                         // fliegt von der Wand weg (offener Kegel): trifft nie
     const sdist = ph / -dz;
-    if (masks) {                                                    // Düsenöffnung: ca. 2 mm Durchmesser → leichter Halbschatten an der Schablonenkante
-      const ja = 2 * Math.PI * rng(), jr = ORIFICE_RADIUS_MM * mmPx * Math.sqrt(rng());
-      nx += Math.cos(ja) * jr; ny += Math.sin(ja) * jr;
-    }
     const wx = nx + dx * sdist, wy = ny + dy * sdist;
     if (Math.hypot(wx - hx, wy - hy) > reach) return;               // außerhalb der Reichweite (Begrenzung der Spur)
     if (masks) {                                                    // Strahl ↔ Schablonenebene (Höhe zs über der Wand)
       for (const m of masks) {
         if (m.zs >= ph) continue;                                   // Schablone hinter der Düse: wirkt nicht
         const k = (ph - Math.max(m.zs, 0)) / ph;
-        if (maskBlocks(m, nx + (wx - nx) * k, ny + (wy - ny) * k)) return;
+        const sx = nx + (wx - nx) * k, sy = ny + (wy - ny) * k;
+        if (maskBlocks(m, sx, sy)) {
+          if (m.paint) { const [u, v] = maskLocal(m, sx, sy); out.blockedMask.push(m); out.blocked.push(u, v, r / s.pxPerM); }
+          return;
+        }
       }
+    }
+    if (masks) {                                                    // Streuung zwischen Schablone und Wand (siehe SCATTER)
+      let zmax = 0;
+      for (const m of masks) if (m.zs < ph && m.zs > zmax) zmax = m.zs;
+      if (zmax > 0) { const sg = SCATTER * zmax; out.push(wx + gauss() * sg, wy + gauss() * sg, r); stats.count++; stats.area += Math.PI * r * r; return; }
     }
     out.push(wx, wy, r);
     stats.count++; stats.area += Math.PI * r * r;

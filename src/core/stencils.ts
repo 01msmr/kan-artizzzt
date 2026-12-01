@@ -75,7 +75,12 @@ export interface StencilMask {
   zs: number;
   /** Pixel je Meter (rechnet die lokalen Meter um). */
   pxPerM: number;
+  /** Fängt Tröpfchen auf, die auf dem undurchlässigen Teil landen (Farbe bleibt auf der Schablone). */
+  paint?: StencilPaintSink;
 }
+
+/** Empfänger für Farbe, die auf der Schablone hängen bleibt: lokale Lage (m), Tröpfchenradius (m), Farbe 0..1. */
+export interface StencilPaintSink { splat(u: number, v: number, rM: number, r: number, g: number, b: number): void }
 
 /** Wird ein Strahl, der die Schablonenebene bei (sx, sy) (Canvas-Pixel) schneidet, abgefangen? */
 export function maskBlocks(m: StencilMask, sx: number, sy: number): boolean {
@@ -83,4 +88,11 @@ export function maskBlocks(m: StencilMask, sx: number, sy: number): boolean {
   const c = Math.cos(m.angle), s = Math.sin(m.angle);
   const u = (dx * c + dy * s) / m.pxPerM, v = (-dx * s + dy * c) / m.pxPerM;
   return blockedAt(m.def, u, v);
+}
+
+/** Lokale Schablonenkoordinaten (m) eines Punkts der Schablonenebene (Canvas-Pixel). */
+export function maskLocal(m: StencilMask, sx: number, sy: number): [number, number] {
+  const dx = sx - m.cx, dy = sy - m.cy;
+  const c = Math.cos(m.angle), s = Math.sin(m.angle);
+  return [(dx * c + dy * s) / m.pxPerM, (-dx * s + dy * c) / m.pxPerM];
 }

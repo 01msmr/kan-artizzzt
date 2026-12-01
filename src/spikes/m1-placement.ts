@@ -316,6 +316,9 @@ export class M1Placement implements Spike {
         this.message = this.tool.state === 'idle'
           ? (wallHit && wallHit.placeable === false ? `hier nicht: ${wallHit.label}` : wallHit ? 'zu schräg (keine senkrechte Wand)' : 'keine Wand getroffen')
           : REASON[preview.reason];
+        const tilt = wallHit ? (Math.asin(Math.min(1, Math.abs(wallHit.normal[1]))) * 180) / Math.PI : 0;
+        app.log.log(`Poster abgelehnt (${this.tool.state === 'idle' ? 'Punkt A' : 'Punkt B'}): ${this.message}`
+          + (wallHit ? ` · Fläche "${wallHit.label}" (${wallHit.placeable ? 'platzierbar' : 'nicht platzierbar'}), ${(wallHit.t * 100).toFixed(0)} cm, Neigung ${tilt.toFixed(0)}° (max. 15°), Quelle ${this.wallSource}` : ` · keine Fläche getroffen, Quelle ${this.wallSource}`));
       }
     }
 
