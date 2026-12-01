@@ -67,7 +67,7 @@ export function poseFromRay(origin: Vec3, dir: Vec3, rect: PosterRect, pxPerM: n
 
 /**
  * Abstand des virtuellen Kegelscheitels hinter der Düsenöffnung (Meter). Eine echte Dose sprüht auch direkt vor der Düse keinen Punkt:
- * der dünnste Kopf (Skinny, 5°) gibt dort schon einen Strich von ca. 12 mm, bei normalem Abstand (15–25 cm) ca. 3 cm.
+ * der dünnste Kopf (Skinny, 3,25°) gibt dort schon einen Strich von ca. 8 mm, bei normalem Abstand (15–25 cm) ca. 2 cm.
  */
 export const APEX_BACK_M = 0.14;
 
