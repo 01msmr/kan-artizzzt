@@ -17,7 +17,7 @@ index.html ─ main.ts (Hash-Router: #m4, #m1, #s1…#s4, #gallery)
 ```
 
 Frame-Schleife (`App.frame`): Eingabe lesen → Menü (kann den Trigger „erfassen") → Spike-Update (Wände, Poster, Hände, Malen) → Ton → Render.
-Test-Hook: `window.__kan` (App, Spike, Painter-Module) für die e2e-Tests.
+Debug-Hook: `window.__kan` (App, Spike, Painter-Module) für die Konsole.
 
 ## core/ (ohne Engine)
 
@@ -84,6 +84,6 @@ Noch nicht gebaut: Kachelung für Poster über 2 m, GPU-Erzeugung der Tröpfchen
 
 ## Tests und Betrieb
 
-- `npm test`: Unit-Tests (Kernlogik, Geometrie, Tröpfchen, Menülayout). `npm run test:e2e`: simulierte Quest (IWER) in Headless-Chromium, langsam; in der CI nur von Hand.
+- `npm test`: Unit-Tests (Kernlogik, Geometrie, Tröpfchen, Menülayout). Die XR-Funktion wird in der echten VR-Umgebung (Quest) getestet; die früheren e2e-Tests mit simulierter Quest wurden abgeschafft (langsam, keine Aussagekraft für Handhaltung und Tracking).
 - Die Funktion wird auf der echten Quest geprüft (Listen in [SPIKES.md](SPIKES.md)).
 - Deployment: [DEPLOY.md](DEPLOY.md).

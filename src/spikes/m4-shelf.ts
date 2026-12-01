@@ -119,8 +119,6 @@ export class M4Shelf extends M1Placement {
   falling: Falling[] = [];
   heldCap: Record<Side, HeldCap | null> = { left: null, right: null };
   binned = 0;
-  /** Nur für Tests: feste Frame-Zeit für die Schüttel-Erkennung (Software-GL rendert nur ~10 fps, die Erkennung rechnet mit 72 Hz). */
-  fixedShakeDt: number | null = null;
   consumptionIdx = 0;
   scarcity = false;
 
@@ -138,8 +136,6 @@ export class M4Shelf extends M1Placement {
     return v && v.length === 3 && v.every(Number.isFinite) ? [v[0], v[1], v[2]] : [...CAN_NOZZLE_OFFSET];
   })();
   canAxisTiltDeg = CAN_AXIS_TILT_DEG;
-  /** 'side': Düse seitlich zur Griffachse (echte Dose). 'ray': alte Ausrichtung, Düse entlang des Zielstrahls (Tests). */
-  canAimMode: 'side' | 'ray' = 'side';
   private readonly tmpBasis = new THREE.Matrix4();
   private readonly tmpQ = new THREE.Quaternion();
   stencilIdx = STENCILS.length;
@@ -918,23 +914,16 @@ export class M4Shelf extends M1Placement {
     if (xr && h.valid) {
       // Dose wie in echt in der Hand: Achse = Controller-Oben, Düse nach vorn, der Sprühkopf sitzt am Trigger (Offset im Strahlsystem).
       // Der Strahl beginnt an der Düsenöffnung und geht entlang der Düse (nach vorn, wie der Controller zeigt).
-      let q: THREE.Quaternion;
-      if (this.canAimMode === 'side') {
-        // Dosenbasis im Grip-Raum: y' = Dosenoberseite, entgegen der Achse (grün, um canAxisTiltDeg Richtung blau gedreht; die Achse bleibt, nur die Orientierung ist umgekehrt), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
-        const t = THREE.MathUtils.degToRad(this.canAxisTiltDeg), sd = side === 'right' ? -1 : 1;   // rechte Hand sprüht nach links (−x)
-        const y = new THREE.Vector3(0, -Math.cos(t), -Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
-        q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(h.gripQuat);
-        held.ndir.set(0, 0, -1).applyQuaternion(q);
-        held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(h.gripQuat).add(h.gripPos);
-      } else {
-        // alt (Tests): Düse entlang des Zielstrahls, Versatz im Strahlsystem
-        q = h.rayQuat;
-        held.ndir.set(0, 0, -1).applyQuaternion(q);
-        held.noz.set(this.canNozzleOffset[0], this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(q).add(h.origin);
-      }
+      // Dosenbasis im Grip-Raum: y' = Dosenoberseite, entgegen der Achse (grün, um canAxisTiltDeg Richtung blau gedreht; die Achse bleibt, nur die Orientierung ist umgekehrt),
+      // z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
+      const t = THREE.MathUtils.degToRad(this.canAxisTiltDeg), sd = side === 'right' ? -1 : 1;   // rechte Hand sprüht nach links (−x)
+      const y = new THREE.Vector3(0, -Math.cos(t), -Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
+      const q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(h.gripQuat);
+      held.ndir.set(0, 0, -1).applyQuaternion(q);
+      held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(h.gripQuat).add(h.gripPos);
       held.mesh.quaternion.copy(q);
       held.pos.copy(held.noz).sub(CAN_NOZZLE_LOCAL.clone().applyQuaternion(q));
-      const sdt = this.fixedShakeDt ?? dt;
+      const sdt = dt;
       held.accel = held.shake.push(tup(h.gripPos), sdt);
       held.can.shake(held.accel, sdt);
       // Rasseln: Intensität aus der Beschleunigung, Klang nach Füllstand (leer: hell und klingend)

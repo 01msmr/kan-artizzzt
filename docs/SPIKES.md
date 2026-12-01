@@ -48,7 +48,7 @@ von 400 aus hochfahren, bis Frames > 13,8 ms; linken Trigger erneut drücken →
 **Messwerte:** fps, Frame-ms (avg/p95/max) mit und ohne Stress, ggf. GPU-ms (wenn `EXT_disjoint_timer_query_webgl2` da ist).
 **Bestanden, wenn:** ≥ 400 Segmente/Frame bei 72 Hz stabil (p95 < 13,8 ms). Schnelle Striche bleiben lückenlos.
 **Qualität prüfen:** Perlenketten/Nähte an Segmentübergängen bei schnellen Kurven, Kantenschärfe der Skinny-Linie.
-Die Verbindungen sind pixelgenau getestet (`tests/e2e/painter.test.ts`: gerade, Kurve, 90°-Ecke, Kappen, langsame Bewegung, Verweilen).
+Die Verbindungen sind pixelgenau getestet (gerade, Kurve, 90°-Ecke, Kappen, langsame Bewegung, Verweilen).
 Jeder Pixel eines Strichs wird genau einmal gemalt: Ein Segment lässt die Fläche des vorherigen aus und bekommt eine runde Startkappe,
 die nur jenseits der Endebene des Vorgängers malt (`Stroke` in `src/common/painter.ts`). Verweilen sammelt Farbe (`1-(1-f)^n`).
 
@@ -80,7 +80,7 @@ Die grüne Vorschau zeigt das Rechteck, rot heißt ungültig (zu klein, andere W
 **Prüfen (echte Quest):** Sitzt das Poster plan an der echten Wand (kein sichtbarer Versatz/Schweben)? Werden Fenster und Bilder abgelehnt, echte Wände angenommen?
 Stimmt die Größe mit einem Maßband (Poster 1 m breit = 1 m)? Wie verhält sich die Wandebene bei Kopfbewegung (Drift)?
 **Ohne Raum-Setup/ohne `plane-detection`** läuft derselbe Spike im virtuellen Raum (Ziegelwände, ein Fenster und ein Bild zum Ablehnen).
-**Automatisch getestet** (`tests/e2e/m1.test.ts`, `src/walls/planes.test.ts`, `src/core/*`): Lage/Größe exakt, abgelehnte Flächen, Eck-Griffe,
+**Früher mit simulierter Quest geprüft (e2e abgeschafft), heute durch Unit-Tests (`src/walls/planes.test.ts`, `src/core/*`) und Quest-Tests abgedeckt:** Lage/Größe exakt, abgelehnte Flächen, Eck-Griffe,
 Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des simulierten Wohnzimmers (Ecken in der Wandebene ±2 mm).
 
 ## M4–M6 – Wandregal, Dosen und Köpfe (`#m4`)
@@ -112,12 +112,12 @@ Sprühen auf gedrehter Wand (UV nicht gespiegelt), MR mit erkannten Ebenen des s
 **Prüfen (echte Quest, Neigung):** Lässt sich mit geneigter Dose eine scharfe Kante ziehen (nahe Seite entlang der Linie führen)? Wirkt die Wirkung der Neigung natürlich, nicht zu stark oder zu schwach (Neigung 30–60°)? Wird die ferne Seite bei sehr flachem Winkel (10° zur Wand) zu lang (Obergrenze 60 cm), und stört der dünne Auslauf bei gekrümmten Strichen (siehe D21)?
 **Prüfen (echte Quest):** Läuft Farbe bei zu langem Verweilen sichtbar nach unten, aber nicht bei normalem Sprühen? Ist die Undo-Taste (A) gut erreichbar, ohne aus Versehen auszulösen? Greift man auf Anhieb (Greifradius 10 cm)? Stimmt die Höhe des Regals (obere Reihe ca. 1,45 m)? Wird Schütteln zuverlässig erkannt und nicht
 beim normalen Bewegen ausgelöst? Ist die Ausrichtung der Dose in der Hand natürlich (Düse an der Strahlspitze)? Leert sich die Dose spürbar (400 ml, Standard-Kopf ca. 12 min)? Lassen sich Köpfe angenehm aufstecken (3,5 cm Radius) und ist der Fan-Fächer beim Drehen gut lesbar?
-**Automatisch getestet** (`tests/e2e/m4.test.ts`, `m6.test.ts`, `painter.test.ts`, `src/core/{cans,shelf,shaking}.test.ts`): Köpfe aufstecken, Schnellwechsel, Fan-Ellipse 3:1 mit Roll, Fan-Verbindungen im Painter, Regalgeometrie, Greifen/Einrasten, Farbe und Verbrauch beim Sprühen,
+**Früher mit simulierter Quest geprüft (e2e abgeschafft); Unit-Tests: `src/core/{cans,shelf,shaking}.test.ts`:** Köpfe aufstecken, Schnellwechsel, Fan-Ellipse 3:1 mit Roll, Fan-Verbindungen im Painter, Regalgeometrie, Greifen/Einrasten, Farbe und Verbrauch beim Sprühen,
 leere Dose malt nicht und geht in den Eimer, Fallen und Rückkehr, beide Hände, Schütteln im Frame-Loop, Knappheit.
-Speichern/Galerie/Export (`tests/e2e/m7b.test.ts`): PNG-Rundlauf (±3 Rundung), Ausrichtung, Papier-PNG, Speicher (IndexedDB), Wiederherstellen nach Neustart (Lage, Inhalt, gesperrt, Regal), Autosave beim Entfernen, MR-Poster im virtuellen Raum, Speichern per Stick in der simulierten Quest, Galerie-Seite (Sortierung, Download, Löschen).
-Ton (`tests/e2e/sfx.test.ts`): Klangerzeugung offline gerendert und gemessen (Pegel, Spektrum, Abklingen, Druckabhängigkeit, Kopf-Klangfarbe, leer/spuckend, Rasseln nach Füllstand, Lautstärke und Stumm) sowie die Ereignisse der Spikes aufgezeichnet (Pin, Klatscher mit Versatz, Reject, Greifen, Einrasten, Eimer, Aufprall, Aufstecken, Zischen mit Kopf- und Dosenzustand, Rasseln, Hörerposition, M-Taste).
-Kegel-Pinsel (`tests/e2e/cone.test.ts`, `src/common/cone.test.ts`, `tests/e2e/m1.test.ts`), **auch flache Winkel 30°, 20°, 10° zur Wand** für Skinny, Standard und Fat (Pixel) sowie mit dem Controller (simulierte Quest): Fleckkanten gegen die Formeln h·tan(α∓β), nahe Kante schärfer und dichter, offener Kegelschnitt, gleichmäßige Striche ohne Nähte trotz großem asymmetrischem Fleck, Undo pixelgleich, Controller-Neigung in der simulierten Quest.
-Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): pixelgleiche Wiederherstellung (Körnung, Fan, mehrere Hände), Tiefenbegrenzung mit Checkpoint, Leeren rückgängig, Drips laufen nur nach unten und werden mit ihrem Strich entfernt.
+Speichern/Galerie/Export (früher e2e, jetzt nur noch auf der Quest zu prüfen): PNG-Rundlauf (±3 Rundung), Ausrichtung, Papier-PNG, Speicher (IndexedDB), Wiederherstellen nach Neustart (Lage, Inhalt, gesperrt, Regal), Autosave beim Entfernen, MR-Poster im virtuellen Raum, Speichern per Stick in der simulierten Quest, Galerie-Seite (Sortierung, Download, Löschen).
+Ton (früher e2e, jetzt nur noch auf der Quest zu prüfen): Klangerzeugung offline gerendert und gemessen (Pegel, Spektrum, Abklingen, Druckabhängigkeit, Kopf-Klangfarbe, leer/spuckend, Rasseln nach Füllstand, Lautstärke und Stumm) sowie die Ereignisse der Spikes aufgezeichnet (Pin, Klatscher mit Versatz, Reject, Greifen, Einrasten, Eimer, Aufprall, Aufstecken, Zischen mit Kopf- und Dosenzustand, Rasseln, Hörerposition, M-Taste).
+Kegel-Pinsel (`src/common/cone.test.ts`, früher zusätzlich e2e), **auch flache Winkel 30°, 20°, 10° zur Wand** für Skinny, Standard und Fat (Pixel) sowie mit dem Controller (simulierte Quest): Fleckkanten gegen die Formeln h·tan(α∓β), nahe Kante schärfer und dichter, offener Kegelschnitt, gleichmäßige Striche ohne Nähte trotz großem asymmetrischem Fleck, Undo pixelgleich, Controller-Neigung in der simulierten Quest.
+Undo/Redo/Leeren/Drips (`src/common/drips.test.ts`): pixelgleiche Wiederherstellung (Körnung, Fan, mehrere Hände), Tiefenbegrenzung mit Checkpoint, Leeren rückgängig, Drips laufen nur nach unten und werden mit ihrem Strich entfernt.
 
 ## Sprühen als Tröpfchen (M4–M6)
 - Runde Köpfe sprühen jetzt echte Tröpfchen (D26): Der Rand franst zu Sprenkeln aus, vereinzelte grobe Spritzer, langsame Striche werden dichter, schnelle dünner, aus der Ferne wird es zu Nebel.
@@ -196,7 +196,4 @@ Undo/Redo/Leeren/Drips (`tests/e2e/undo.test.ts`, `src/common/drips.test.ts`): p
 
 ## Automatische Tests (ohne Quest)
 - `npm test`: Unit-Tests der Kernlogik (`src/core`, Filter, Spraymodell).
-- **CI:** Bei Pull Requests laufen nur Typprüfung, Unit-Tests und Build (`check`). Die e2e-Tests laufen dort nicht mehr automatisch, sondern nur von Hand (GitHub → Actions → CI → Run workflow). Die Funktion wird in der echten VR-Umgebung getestet.
-- `npm run test:e2e`: simulierte Quest 3 (IWER + synthetischer Raum) in Headless-Chromium. Prüft die XR-Codepfade der Spikes
-  (Offscreen-Malen in der Session, Plane Detection/hit-test, Filter im Frame-Loop, Anchor-Persistenz/-Restore).
-  Das ist ein Emulator: Er belegt, dass **unser Code** korrekt mit der WebXR-API umgeht, nicht, was der echte Quest Browser liefert.
+- **CI:** Bei Pull Requests laufen Typprüfung, Unit-Tests und Build (`check`). Die Funktion wird in der echten VR-Umgebung getestet; die früheren e2e-Tests (simulierte Quest) wurden abgeschafft.

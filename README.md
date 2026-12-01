@@ -35,7 +35,6 @@ npm run dev          # https-Dev-Server, auf der Quest öffnen (siehe docs/SPIKE
 npm run typecheck    # tsc
 npm test             # Unit-Tests (vitest, ca. 150 Tests, wenige Sekunden)
 npm run build        # Typcheck + Produktions-Build nach dist/
-npm run test:e2e     # simulierte Quest 3 (IWER) in Headless-Chromium; langsam (viele Minuten), läuft nicht mehr automatisch in der CI
 ```
 
 Stack: Vite 5, TypeScript, Three.js 0.170 (WebXR), Vitest. Am Desktop: Maus = rechter Controller, Tasten siehe [docs/BEDIENUNG.md](docs/BEDIENUNG.md).
@@ -43,7 +42,7 @@ Stack: Vite 5, TypeScript, Three.js 0.170 (WebXR), Vitest. Am Desktop: Maus = re
 ## Deployment
 
 Merge auf `main` → GitHub Action baut (Typecheck, Unit-Tests, Build) und schreibt `dist/` als Commit in den Branch `deploy` → Webhook → Plesk zieht `deploy` nach
-`httpdocs`. Details: [docs/DEPLOY.md](docs/DEPLOY.md). Die CI bei Pull Requests prüft Typen, Unit-Tests und Build; die e2e-Tests lassen sich von Hand starten
+`httpdocs`. Details: [docs/DEPLOY.md](docs/DEPLOY.md). Die CI bei Pull Requests prüft Typen, Unit-Tests und Build; die Funktion wird in der echten VR-Umgebung (Quest) getestet
 (GitHub → Actions → CI → Run workflow).
 
 ## Dokumente
