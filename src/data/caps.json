@@ -2,7 +2,7 @@
   {
     "id": "skinny",
     "name": "Skinny",
-    "coneDeg": 3.25,
+    "coneDeg": 3.8,
     "mlPerSec": 0.3,
     "soft": 0.25,
     "grain": 0.35,
@@ -20,7 +20,7 @@
   {
     "id": "standard",
     "name": "Standard",
-    "coneDeg": 6.8,
+    "coneDeg": 8.0,
     "mlPerSec": 0.55,
     "soft": 0.6,
     "grain": 0.6,
@@ -38,7 +38,7 @@
   {
     "id": "fat",
     "name": "Fat",
-    "coneDeg": 15,
+    "coneDeg": 17.7,
     "mlPerSec": 1.2,
     "soft": 0.8,
     "grain": 0.8,
@@ -56,7 +56,7 @@
   {
     "id": "fan",
     "name": "Fan",
-    "coneDeg": 12.4,
+    "coneDeg": 14.6,
     "mlPerSec": 0.9,
     "soft": 0.5,
     "grain": 0.5,
@@ -74,7 +74,7 @@
   {
     "id": "soft",
     "name": "Soft/Dither",
-    "coneDeg": 8.5,
+    "coneDeg": 10.0,
     "mlPerSec": 0.7,
     "soft": 0.9,
     "grain": 1.0,

@@ -46,11 +46,29 @@ describe('WallShelf', () => {
     const red = s.slot('can-red').pos;
     expect(s.returnCan(can, red)).toEqual({ kind: 'rejected' });
   });
-  it('Zurückstellen in einen bereits aufgefüllten Slot wird abgelehnt', () => {
+  it('Zurückstellen in einen bereits mit frischer Dose aufgefüllten Slot: die angebrochene Dose ersetzt die frische', () => {
     const s = new WallShelf({ colorIds, respawnSec: 1 });
     const can = s.takeCan('can-green')!;
     s.tick(2);
-    expect(s.returnCan(can, s.slot('can-green').pos)).toEqual({ kind: 'rejected' });
+    expect(s.slot('can-green').can).not.toBe(can);
+    expect(s.returnCan(can, s.slot('can-green').pos)).toEqual({ kind: 'slot', slotId: 'can-green' });
+    expect(s.slot('can-green').can).toBe(can);
+  });
+  it('Slot mit angebrochener Dose ist belegt: zweite Rückgabe wird abgelehnt', () => {
+    const s = new WallShelf({ colorIds, respawnSec: 1 });
+    const a = s.takeCan('can-green')!;
+    s.tick(2);
+    const b = s.takeCan('can-green')!;                          // die frische Dose, jetzt auch angebrochen
+    expect(s.returnCan(a, s.slot('can-green').pos).kind).toBe('slot');
+    expect(s.returnCan(b, s.slot('can-green').pos)).toEqual({ kind: 'rejected' });
+  });
+  it('Knappheit: Ersatz durch eine zurückgestellte Dose gibt die frische in den Vorrat zurück', () => {
+    const s = new WallShelf({ colorIds, replenish: false, stockPerColor: 2, respawnSec: 1 });
+    const can = s.takeCan('can-green')!;
+    s.tick(2);
+    expect(s.remainingStock('green')).toBe(1);               // frische im Slot, Vorrat leer
+    s.returnCan(can, s.slot('can-green').pos);
+    expect(s.remainingStock('green')).toBe(2);               // zurückgestellte im Slot, frische im Vorrat
   });
   it('Eimer: im Eimer-Bereich landet jede Dose dort, leere Dosen sonst nirgends', () => {
     const s = new WallShelf({ colorIds });

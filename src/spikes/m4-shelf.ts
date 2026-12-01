@@ -42,18 +42,18 @@ const GRAB_RADIUS_XR = 0.1;
 const GRAB_RADIUS_DESKTOP = 0.08;
 const GRAB_RADIUS_CAP = 0.06;
 const ATTACH_DIST = 0.035;     // Kopf näher als 3,5 cm an der Düse: aufstecken
+const ATTACH_DIST_XR = 0.07;   // XR: Kopf (Spitze des Zielstrahls) näher als 7 cm an der Düsenöffnung
+const CAP_REACH_XR = 0.15;     // XR: der Kopf hängt 15 cm vor dem Controller
 const ATTACH_DWELL = 0.1;      // ... und kurz dort halten (s)
 const NOZZLE_OFFSET = CAN_TOP;   // Oberkante des Sprühkopfs über dem Dosenmittelpunkt
-/** Lage der Düsenöffnung im Koordinatensystem des Controller-Strahls (x rechts, y oben, −z nach vorn): hinter und unter der Strahlspitze, dort, wo der Trigger-Finger auf dem Sprühkopf liegt. Auf der Quest abzustimmen. */
-const CAN_NOZZLE_OFFSET: [number, number, number] = [0, -0.035, 0.05];
+/** Versatz der Düsenöffnung gegen den Grip-Ursprung (x rechts, y oben, z nach hinten, Meter; x für die linke Hand gespiegelt). Auf der Quest abzustimmen (?noz=x,y,z in cm). */
+const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
 /**
- * Dose in der Hand: Die Dosenachse (Druckachse des Sprühknopfs) liegt genau entgegen der mittleren Zugrichtung des Triggers, der Zeigefinger drückt also senkrecht von
- * oben auf den Knopf. Die Düse sprüht seitlich (90° zur Achse), dorthin, wo der Zeigefinger zeigt: rechte Hand nach links, linke nach rechts.
- * Winkel des Dosenkopfes gegen die Strahlachse (Controller-Zielstrahl, −z) in Grad: positiv = nach oben, negativ = nach unten, 0 = Kopf zeigt entlang des Strahls.
- * Standard −20: Der Trigger wird nach hinten und leicht nach oben gezogen, der Dosenkopf zeigt also nach vorn und leicht nach unten. Auf der Quest abzustimmen
- * (Testanzeige „Controller anzeigen“: gelbe Linie = Dosenachse).
+ * Dose in der Hand, im Koordinatensystem des Controller-Griffs (Grip-Raum, in der Testanzeige: x rot, y grün, z blau): Die Düsenöffnung sitzt im Ursprung
+ * (plus `canNozzleOffset`, Standard 0), die Dosenachse liegt in der grün-blauen Ebene und ist um diesen Winkel von Grün Richtung Blau gedreht.
+ * Die Düse sprüht seitlich (rot, ±x): rechte Hand nach links, linke gespiegelt. Auf der Quest abzustimmen.
  */
-const CAN_AXIS_TILT_DEG = -20;
+const CAN_AXIS_TILT_DEG = 30;
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 const FLOOR_Y = 0.08;
@@ -643,7 +643,7 @@ export class M4Shelf extends M1Placement {
         try { grip.add(new XRControllerModelFactory().createControllerModel(app.input.grip(side === 'left' ? 0 : 1))); } catch { /* Modell optional */ }
         const axis = line(0xffd600), spray = line(0xff00ff);
         axis.name = 'axis'; spray.name = 'spray';
-        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.004), new THREE.MeshBasicMaterial({ color: 0xff00ff, depthTest: false })); tip.name = 'tip'; tip.renderOrder = 999;
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.008), new THREE.MeshBasicMaterial({ color: 0xff00ff, depthTest: false })); tip.name = 'tip'; tip.renderOrder = 999;
         g.add(grip, axis, spray, tip);
         this.sceneRef.add(g);
         this.gizmo[side] = g;
@@ -776,14 +776,20 @@ export class M4Shelf extends M1Placement {
   /** Eine Hand trägt einen Kopf: folgt der Hand, steckt sich an die Düse der Dose in der anderen Hand. */
   private handleCap(app: App, side: Side, dt: number, hc: HeldCap): void {
     const h = this.hand(app, side);
-    if (h.valid) hc.pos.set(h.gripPos.x, h.gripPos.y, h.gripPos.z);
+    const xr = app.renderer.xr.isPresenting;
+    // XR: Der Kopf hängt eine Armlänge vor dem Controller (Zielstrahl-Richtung), nicht im Controller selbst. So kann man ihn an die Düse der anderen Hand führen,
+    // ohne dass die Controller aneinanderstoßen.
+    if (h.valid) { if (xr) hc.pos.copy(h.origin).addScaledVector(h.dir, CAP_REACH_XR); else hc.pos.set(h.gripPos.x, h.gripPos.y, h.gripPos.z); }
     hc.mesh.position.copy(hc.pos);
     const other: Side = side === 'left' ? 'right' : 'left';
     const oc = this.held[other];
     let near = false;
     if (oc) {
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(oc.mesh.quaternion);
-      near = hc.pos.distanceTo(oc.pos.clone().addScaledVector(up, NOZZLE_OFFSET)) <= ATTACH_DIST;
+      if (xr) near = hc.pos.distanceTo(oc.noz) <= ATTACH_DIST_XR;
+      else {
+        const up = new THREE.Vector3(0, 1, 0).applyQuaternion(oc.mesh.quaternion);
+        near = hc.pos.distanceTo(oc.pos.clone().addScaledVector(up, NOZZLE_OFFSET)) <= ATTACH_DIST;
+      }
     }
     hc.mesh.scale.setScalar(near ? 1.3 : 1);
     hc.dwell = near ? hc.dwell + dt : 0;
@@ -863,18 +869,20 @@ export class M4Shelf extends M1Placement {
     if (xr && h.valid) {
       // Dose wie in echt in der Hand: Achse = Controller-Oben, Düse nach vorn, der Sprühkopf sitzt am Trigger (Offset im Strahlsystem).
       // Der Strahl beginnt an der Düsenöffnung und geht entlang der Düse (nach vorn, wie der Controller zeigt).
-      const rq = h.rayQuat;
-      let q = rq;
+      let q: THREE.Quaternion;
       if (this.canAimMode === 'side') {
-        // Dosenbasis im Strahlsystem: y' = Griffachse (vorn/oben), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
+        // Dosenbasis im Grip-Raum: y' = Dosenachse (grün, um canAxisTiltDeg Richtung blau gedreht), z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
         const t = THREE.MathUtils.degToRad(this.canAxisTiltDeg), sd = side === 'right' ? -1 : 1;   // rechte Hand sprüht nach links (−x)
-        const y = new THREE.Vector3(0, Math.sin(t), -Math.cos(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
-        q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(rq);
+        const y = new THREE.Vector3(0, Math.cos(t), Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
+        q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(h.gripQuat);
+        held.ndir.set(0, 0, -1).applyQuaternion(q);
+        held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(h.gripQuat).add(h.gripPos);
+      } else {
+        // alt (Tests): Düse entlang des Zielstrahls, Versatz im Strahlsystem
+        q = h.rayQuat;
+        held.ndir.set(0, 0, -1).applyQuaternion(q);
+        held.noz.set(this.canNozzleOffset[0], this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(q).add(h.origin);
       }
-      held.ndir.set(0, 0, -1).applyQuaternion(q);
-      // Versatz: Mitte der Dosenoberseite (Sprühknopf) im Strahlsystem, x gespiegelt für die linke Hand; die Düsenöffnung sitzt eine Düsenlänge davor in Sprührichtung.
-      held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(rq).add(h.origin);
-      if (this.canAimMode === 'side') held.noz.addScaledVector(held.ndir, -CAN_NOZZLE_LOCAL.z);
       held.mesh.quaternion.copy(q);
       held.pos.copy(held.noz).sub(CAN_NOZZLE_LOCAL.clone().applyQuaternion(q));
       const sdt = this.fixedShakeDt ?? dt;
@@ -956,7 +964,7 @@ export class M4Shelf extends M1Placement {
     if (trig > 0.05) {
       const snd = capById(held.can.capId).sound;
       const air = held.can.empty || tick.flow <= 0;
-      app.sfx.spray(side, { level: air ? trig : tick.flow, freq: snd.freq, q: snd.q, gain: snd.gain, sputter: !air && tick.stutter ? 0.7 : 0, air, pos: tup(app.renderer.xr.isPresenting ? held.noz : h.origin) });
+      app.sfx.spray(side, { level: air ? trig : tick.flow, freq: snd.freq, q: snd.q, gain: snd.gain, sputter: air ? 0 : tick.sputter, air, pos: tup(app.renderer.xr.isPresenting ? held.noz : h.origin) });
     } else app.sfx.spray(side, null);
 
     if (trig < 0.05 || tick.flow <= 0) { poster.paint.end(side); return; }
@@ -969,7 +977,13 @@ export class M4Shelf extends M1Placement {
     const cap = capById(held.can.capId);
     const dist = app.renderer.xr.isPresenting ? hit.t : DESKTOP_DIST;
     const sp = computeSpray(dist, cap, trig, dt);
-    const factor = tick.flow / Math.max(trig, 1e-3);          // Druck und Durchmischung der Dose
+    let factor = tick.flow / Math.max(trig, 1e-3);            // Druck und Durchmischung der Dose
+    // Spucken (ungeschüttelt oder wenig Druck): Aussetzer und Spritzer im Strich
+    if (tick.sputter > 0.05) {
+      const r = Math.random();
+      if (r < 0.45 * tick.sputter) factor *= 0.08;
+      else if (r > 1 - 0.25 * tick.sputter) factor *= 3;
+    }
     // Fan: Hauptachse folgt dem Controller-Roll (x-Achse des Controllers, auf die Posterebene projiziert)
     let angle = 0;
     if (cap.rollSensitive && app.renderer.xr.isPresenting) {
@@ -986,7 +1000,7 @@ export class M4Shelf extends M1Placement {
     }
     poster.paint.extend(side, {
       cone,
-      x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow: sp.flow * factor,
+      x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow: Math.min(0.98, sp.flow * factor),
       color: colorHex(held.can.colorId), brush: { soft: cap.soft, grain: cap.grain }, dripFactor: cap.dripFactor,
       angle, aspect: cap.ovalAspect, dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,
       masks: cone ? this.stencilMasks(app, side) : undefined,

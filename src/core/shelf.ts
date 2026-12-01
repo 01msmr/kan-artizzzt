@@ -43,7 +43,7 @@ export class WallShelf {
   constructor(opts: ShelfOptions) {
     this.replenish = opts.replenish ?? true;
     this.respawnSec = opts.respawnSec ?? 1.5;
-    this.snapRadius = opts.snapRadius ?? 0.08;
+    this.snapRadius = opts.snapRadius ?? 0.12;
     this.binPos = opts.binPos ?? [0, -0.14, 0.08];
     this.binRadius = opts.binRadius ?? 0.2;
     const cols = opts.columns ?? 6;
@@ -89,11 +89,16 @@ export class WallShelf {
     let best: CanSlot | null = null;
     let bestD = this.snapRadius;
     for (const s of this.canSlots) {
-      if (s.colorId !== can.colorId || s.can) continue;
-      const d = distance(s.pos, localPos);
+      if (s.colorId !== can.colorId) continue;
+      if (s.can && s.can.opened) continue;                  // dort steht schon eine angebrochene Dose
+      const d = distance(s.pos, localPos) + (s.can ? 1e-6 : 0);   // freie Plätze zuerst
       if (d <= bestD) { best = s; bestD = d; }
     }
     if (!best) return { kind: 'rejected' };
+    if (best.can) {                                         // frisch aufgefüllte Ersatzdose: die zurückgestellte (angebrochene) tritt an ihre Stelle
+      const r = this.reserve.get(can.colorId) ?? 0;
+      if (Number.isFinite(r)) this.reserve.set(can.colorId, r + 1);
+    }
     best.can = can;
     best.respawnIn = 0;
     return { kind: 'slot', slotId: best.id };
