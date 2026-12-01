@@ -20,7 +20,7 @@ import { StencilPaint } from '../shelf/stencilPaint';
 import { toUV } from '../core/posterMath';
 import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerWallView';
 import { M1Placement } from './m1-placement';
-import { edgeDistanceM, extendedHit, WALL_PX_PER_M, WallLayer } from '../poster/wallLayer';
+import { edgeDistanceM, extendedHit, maskToWall, WALL_PX_PER_M, WallLayer } from '../poster/wallLayer';
 
 type Side = 'left' | 'right';
 interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number; /** Düsenöffnung (Weltposition) und Sprührichtung: der Strahl beginnt dort und geht entlang der Düse. */ noz: THREE.Vector3; ndir: THREE.Vector3 }
@@ -1042,12 +1042,13 @@ export class M4Shelf extends M1Placement {
     const color = colorHex(held.can.colorId), brush = { soft: cap.soft, grain: cap.grain };
     const dwellFrames = xrNow ? 0 : DESKTOP_DWELL_FRAMES;
 
+    const masks = this.stencilMasks(app, side);
     // Poster (innerhalb)
     if (hit) {
       const cone = conePx(poster.pxPerM);
       poster.paint.extend(side, {
         cone, x: hit.px.x, y: hit.px.y, r: Math.max(0.6, sp.radiusM * poster.pxPerM), flow, color, brush, dripFactor: cap.dripFactor,
-        angle, aspect: cap.ovalAspect, dwellFrames, masks: cone ? this.stencilMasks(app, side) : undefined,
+        angle, aspect: cap.ovalAspect, dwellFrames, masks: cone ? masks : undefined,
       });
     } else poster.paint.end(side);
 
@@ -1058,7 +1059,7 @@ export class M4Shelf extends M1Placement {
       poster.lock();                                          // Poster fest, sobald gesprüht wird (auch daneben)
       const wall = this.wallLayerFor(app, poster);
       const px = wall.px(eh.point);
-      wall.extend(side, { x: px.x, y: px.y, r: Math.max(0.6, sp.radiusM * WALL_PX_PER_M), flow, color, brush, cone: coneW, angle, aspect: cap.ovalAspect, dwellFrames });
+      wall.extend(side, { x: px.x, y: px.y, r: Math.max(0.6, sp.radiusM * WALL_PX_PER_M), flow, color, brush, cone: coneW, angle, aspect: cap.ovalAspect, dwellFrames, masks: coneW && masks ? masks.map((m) => maskToWall(m, poster.pxPerM)) : undefined });
     } else wall0?.end(side);
     if (!hit) { app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30); return; }
     poster.lock();
