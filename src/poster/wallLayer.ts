@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { premultipliedMaterial, SegmentPainter, Stroke } from '../common/painter';
 import type { ConeSpec } from '../common/cone';
 import { rayPlane, toUV, type PosterRect } from '../core/posterMath';
+import type { StencilMask } from '../core/stencils';
 import type { Vec3 } from '../core/vec';
 
 /** Rand um das Poster, der Farbnebel aufnimmt (Meter je Seite). */
@@ -32,7 +33,15 @@ export interface WallExtend {
   color: THREE.Color | number | string;
   brush: { soft: number; grain: number };
   cone?: ConeSpec; angle?: number; aspect?: number; dwellFrames?: number;
+  /** Schablonen in Pixeln der Wandschicht (siehe `maskToWall`). */
+  masks?: readonly StencilMask[];
 }
+
+/** Schablone aus Poster-Pixeln in Pixel der Wandschicht umrechnen (Mitte, Höhe der Ebene, Maßstab). */
+export const maskToWall = (m: StencilMask, posterPxPerM: number, margin = WALL_MARGIN_M): StencilMask => ({
+  ...m, cx: (m.cx / posterPxPerM + margin) * WALL_PX_PER_M, cy: (m.cy / posterPxPerM + margin) * WALL_PX_PER_M,
+  zs: (m.zs / posterPxPerM) * WALL_PX_PER_M, pxPerM: WALL_PX_PER_M,
+});
 
 /**
  * Wandschicht um ein Poster: Farbnebel, der über den Posterrand hinausgeht, landet auf der Wand (und auf den Klebestreifen).
@@ -93,6 +102,7 @@ export class WallLayer {
     }
     a.soft = o.brush.soft; a.grain = o.brush.grain;
     a.stroke.color.setHex(hex);
+    a.stroke.masks = o.masks;
     a.stroke.extend(o.x, o.y, o.r, o.flow, o.angle ?? 0, o.aspect ?? 1, o.cone);
   }
 
