@@ -63,9 +63,9 @@ describe('CanState Druck und Schütteln', () => {
   it('ungeschüttelt: schwächerer Fluss und Spucken; Schütteln behebt das', () => {
     const c = new CanState('red', 'standard', CAN_CAPACITY_ML, 0);
     const before = c.spray(1, 0.01);
-    expect(before.flow).toBeCloseTo(0.6);
+    expect(before.flow).toBeCloseTo(0.55);
     expect(before.stutter).toBe(true);
-    for (let i = 0; i < 100; i++) c.shake(25, 1 / 72);
+    for (let i = 0; i < 200; i++) c.shake(25, 1 / 72);
     expect(c.shaken).toBeGreaterThan(0.9);
     const after = c.spray(1, 0.01);
     expect(after.flow).toBeGreaterThan(0.95);
@@ -100,5 +100,15 @@ describe('CanState Druck und Schütteln', () => {
     expect(c.opened).toBe(false);
     c.opened = true;
     expect(CanState.fromJSON(JSON.parse(JSON.stringify(c))).opened).toBe(true);
+  });
+  it('Schüttel-Qualität steigt hyperbolisch: früh viel, später wenig; ungeschüttelt spuckt stark', () => {
+    const q = CanState.quality;
+    expect(q(0)).toBe(0); expect(q(1)).toBeCloseTo(1);
+    expect(q(0.25)).toBeGreaterThan(0.5);                       // nach einem Viertel der Zeit schon über die Hälfte
+    expect(q(0.5) - q(0.25)).toBeGreaterThan(q(1) - q(0.75));   // abnehmender Gewinn je Einheit
+    const c = new CanState('red', 'standard', CAN_CAPACITY_ML, 0);
+    expect(c.spray(1, 0.01).sputter).toBeCloseTo(1);
+    c.shaken = 1;
+    expect(c.spray(1, 0.01).sputter).toBeCloseTo(0);
   });
 });

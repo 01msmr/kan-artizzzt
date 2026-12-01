@@ -26,6 +26,7 @@ describe('WallShelf', () => {
     expect(can.colorId).toBe('red');
     expect(s.slot('can-red').can).toBeNull();
     expect(s.takeCan('can-red')).toBeNull();
+    can.volumeMl = 0;                                              // Nachschub erst, wenn die genommene Dose leer ist
     s.tick(1); expect(s.slot('can-red').can).toBeNull();
     s.tick(1.1); expect(s.slot('can-red').can).not.toBeNull();
     expect(s.slot('can-red').can).not.toBe(can);
@@ -46,11 +47,31 @@ describe('WallShelf', () => {
     const red = s.slot('can-red').pos;
     expect(s.returnCan(can, red)).toEqual({ kind: 'rejected' });
   });
-  it('Zurückstellen in einen bereits aufgefüllten Slot wird abgelehnt', () => {
+  it('Keine neue Dose, solange die genommene noch nicht leer ist; zurückgestellt: derselbe Platz, kein Doppel', () => {
     const s = new WallShelf({ colorIds, respawnSec: 1 });
     const can = s.takeCan('can-green')!;
+    s.tick(10);
+    expect(s.slot('can-green').can).toBeNull();                   // Dose ist unterwegs, nicht leer: Platz bleibt frei
+    expect(s.returnCan(can, s.slot('can-green').pos)).toEqual({ kind: 'slot', slotId: 'can-green' });
+    expect(s.slot('can-green').can).toBe(can);
+    s.tick(10);
+    expect(s.slot('can-green').can).toBe(can);
+  });
+  it('Neue Dose erscheint, sobald die genommene leer ist (nach respawnSec)', () => {
+    const s = new WallShelf({ colorIds, respawnSec: 1 });
+    const can = s.takeCan('can-green')!;
+    s.tick(5);
+    expect(s.slot('can-green').can).toBeNull();
+    can.volumeMl = 0;
+    s.tick(0.5); expect(s.slot('can-green').can).toBeNull();
+    s.tick(1);   expect(s.slot('can-green').can).not.toBeNull();
+  });
+  it('Im Eimer entsorgt (auch nicht leer): der Platz füllt sich wieder', () => {
+    const s = new WallShelf({ colorIds, respawnSec: 1 });
+    const can = s.takeCan('can-green')!;
+    expect(s.returnCan(can, s.binPos)).toEqual({ kind: 'bin' });
     s.tick(2);
-    expect(s.returnCan(can, s.slot('can-green').pos)).toEqual({ kind: 'rejected' });
+    expect(s.slot('can-green').can).not.toBeNull();
   });
   it('Eimer: im Eimer-Bereich landet jede Dose dort, leere Dosen sonst nirgends', () => {
     const s = new WallShelf({ colorIds });
@@ -63,10 +84,10 @@ describe('WallShelf', () => {
   it('Knappheits-Modus: begrenzter Vorrat, danach bleibt der Slot leer', () => {
     const s = new WallShelf({ colorIds, replenish: false, stockPerColor: 2, respawnSec: 0.5 });
     expect(s.remainingStock('red')).toBe(2);
-    s.takeCan('can-red'); s.tick(1);
+    const c1 = s.takeCan('can-red')!; c1.volumeMl = 0; s.tick(1);
     expect(s.slot('can-red').can).not.toBeNull();
     expect(s.remainingStock('red')).toBe(1);
-    s.takeCan('can-red'); s.tick(5);
+    const c2 = s.takeCan('can-red')!; c2.volumeMl = 0; s.tick(5);
     expect(s.slot('can-red').can).toBeNull();
     expect(s.remainingStock('red')).toBe(0);
   });
@@ -77,13 +98,16 @@ describe('WallShelf', () => {
     expect(slot.can!.opened).toBe(false);
     const can = shelf.takeCan(slot.id)!;
     expect(can.opened).toBe(true);
+    can.volumeMl = 0;                                              // leer: neue Dose erscheint
     shelf.tick(1.1);
     expect(slot.can).not.toBeNull();
     expect(slot.can!.opened).toBe(false);                          // neue Dose: Kappe drauf
     expect(slot.can).not.toBe(can);
-    const other = shelf.takeCan(slot.id)!; void other;
-    shelf.returnCan(can, slot.pos);                                // die alte (geöffnete) Dose zurückstellen
-    expect(shelf.slot(slot.id).can).toBe(can);
+    const fresh = slot.can!;
+    expect(shelf.takeCan(slot.id)).toBe(fresh);
+    fresh.opened = true;
+    shelf.returnCan(fresh, slot.pos);                              // eine geöffnete Dose zurückstellen
+    expect(shelf.slot(slot.id).can).toBe(fresh);
     expect(shelf.slot(slot.id).can!.opened).toBe(true);
   });
 });

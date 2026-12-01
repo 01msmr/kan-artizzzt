@@ -9,6 +9,8 @@ export interface CanSlot {
   pos: Vec3;
   can: CanState | null;
   respawnIn: number;
+  /** Die aus diesem Slot genommene Dose, solange sie unterwegs ist: Solange sie nicht leer ist, erscheint keine neue Dose. */
+  out?: CanState | null;
 }
 
 export interface CapSlot { id: string; capId: string; pos: Vec3; }
@@ -43,7 +45,7 @@ export class WallShelf {
   constructor(opts: ShelfOptions) {
     this.replenish = opts.replenish ?? true;
     this.respawnSec = opts.respawnSec ?? 1.5;
-    this.snapRadius = opts.snapRadius ?? 0.08;
+    this.snapRadius = opts.snapRadius ?? 0.12;
     this.binPos = opts.binPos ?? [0, -0.14, 0.08];
     this.binRadius = opts.binRadius ?? 0.2;
     const cols = opts.columns ?? 6;
@@ -74,6 +76,7 @@ export class WallShelf {
     const can = s.can;
     if (!can) return null;
     s.can = null;
+    s.out = can;
     s.respawnIn = this.respawnSec;
     can.opened = true;                                   // Schutzkappe ab, für immer
     return can;
@@ -84,7 +87,10 @@ export class WallShelf {
    * in den nächsten freien Slot ihrer Farbe in Reichweite. Leere Dosen gehören nur in den Eimer. Sonst `rejected` (fällt zu Boden).
    */
   returnCan(can: CanState, localPos: Vec3): ReturnResult {
-    if (distance(this.binPos, localPos) <= this.binRadius) return { kind: 'bin' };
+    if (distance(this.binPos, localPos) <= this.binRadius) {
+      for (const s of this.canSlots) if (s.out === can) s.out = null;          // weggeworfen: Der Platz darf sich wieder füllen
+      return { kind: 'bin' };
+    }
     if (can.empty) return { kind: 'rejected' };
     let best: CanSlot | null = null;
     let bestD = this.snapRadius;
@@ -95,6 +101,7 @@ export class WallShelf {
     }
     if (!best) return { kind: 'rejected' };
     best.can = can;
+    best.out = null;
     best.respawnIn = 0;
     return { kind: 'slot', slotId: best.id };
   }
@@ -103,6 +110,7 @@ export class WallShelf {
   tick(dt: number): void {
     for (const s of this.canSlots) {
       if (s.can || s.respawnIn <= 0) continue;
+      if (s.out && !s.out.empty) continue;                  // die Dose ist noch nicht leer: noch keine neue
       s.respawnIn -= dt;
       if (s.respawnIn > 0) continue;
       const left = this.reserve.get(s.colorId) ?? 0;

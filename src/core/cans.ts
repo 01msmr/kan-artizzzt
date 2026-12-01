@@ -41,6 +41,8 @@ export interface SprayTick {
   flow: number;
   consumedMl: number;
   stutter: boolean;
+  /** Stärke des Spuckens 0..1 (unvermischt oder wenig Druck): Aussetzer und Spritzer im Strich, unruhiges Zischen. */
+  sputter: number;
   empty: boolean;
 }
 
@@ -67,8 +69,18 @@ export class CanState {
   /** Controller-Beschleunigung (m/s²) → Durchmischung. Hartes Schütteln füllt in ~1,3 s. */
   shake(accelMps2: number, dt: number): void {
     const intensity = Math.min(1, Math.max(0, (accelMps2 - 4) / 16));
-    this.shaken = Math.min(1, this.shaken + intensity * dt * 0.8);
+    this.shaken = Math.min(1, this.shaken + intensity * dt * 0.4);       // hartes Schütteln: ~2,5 s bis voll
   }
+
+  /**
+   * Qualität der Mischung (0..1): hyperbolisch in `shaken`, die ersten Sekunden bringen am meisten, danach nimmt der Gewinn je Sekunde ab
+   * (q = s·(1+K)/(s+K), K = 0,4: nach 25 % Schüttelzeit ca. 54 %, nach 50 % ca. 78 %, nach 75 % ca. 91 %).
+   */
+  static quality(shaken: number): number {
+    const K = 0.4, s = Math.min(1, Math.max(0, shaken));
+    return (s * (1 + K)) / (s + K);
+  }
+  get quality(): number { return CanState.quality(this.shaken); }
 
   /** Ruhezeit: Mischung setzt sich langsam ab. */
   rest(dt: number): void {
@@ -76,18 +88,21 @@ export class CanState {
   }
 
   spray(trigger: number, dt: number, opts: SprayOptions = {}): SprayTick {
-    if (this.empty || trigger < 0.02) return { flow: 0, consumedMl: 0, stutter: false, empty: this.empty };
+    if (this.empty || trigger < 0.02) return { flow: 0, consumedMl: 0, stutter: false, sputter: 0, empty: this.empty };
     const cap = capById(this.capId);
     const scale = opts.consumptionScale ?? 1;
     const consumed = Math.min(this.volumeMl, cap.mlPerSec * scale * trigger * dt);
     this.volumeMl -= consumed;
     const f = this.fraction;
     const pressure = f >= LOW_PRESSURE_FRACTION ? 1 : 0.2 + 0.8 * (f / LOW_PRESSURE_FRACTION);
-    const mix = 0.6 + 0.4 * this.shaken;
+    const q = this.quality;
+    const mix = 0.55 + 0.45 * q;
+    const sputter = f < LOW_PRESSURE_FRACTION ? 0.7 : 1 - q;                  // Spucken: ungeschüttelt stark, leer fast immer
     return {
       flow: Math.min(1, trigger * pressure * mix),
       consumedMl: consumed,
-      stutter: f < LOW_PRESSURE_FRACTION || this.shaken < 0.2,
+      stutter: sputter > 0.35,
+      sputter,
       empty: this.empty,
     };
   }
