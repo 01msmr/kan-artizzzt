@@ -4,13 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # e2e (simulierte Quest) nur noch von Hand: Actions → CI → Run workflow
-  workflow_dispatch:
-    inputs:
-      e2e:
-        description: 'e2e-Tests (simulierte Quest 3) mitlaufen lassen'
-        type: boolean
-        default: true
 
 jobs:
   check:
@@ -25,22 +18,3 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-
-  e2e:
-    # Nur auf Wunsch (workflow_dispatch). Standard bei Pull Requests und Pushes: abgeschaltet, getestet wird in der echten VR-Umgebung.
-    if: github.event_name == 'workflow_dispatch' && inputs.e2e
-    # Simulierte Quest 3 (IWER) in Headless-Chromium mit Software-GL, in drei parallelen Teilen (die Tests sind langsam)
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright-core install --with-deps chromium
-      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/3

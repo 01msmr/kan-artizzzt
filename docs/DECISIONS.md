@@ -44,7 +44,7 @@
 - hit-test gegen Meshes trifft Objekte vor der Wand (z. B. 20 cm); für die Platzierung deshalb den Strahl gegen die gewählte Wandebene schneiden, nicht gegen den hit-test.
 - Interpolierte Pixelpositionen (`varying`) sind auf der GPU nur ~0,004 px genau: Zwei Segmente entscheiden an ihrer gemeinsamen Grenze dann unterschiedlich (Lücken/Doppelpixel). `gl_FragCoord` ist exakt.
 - Ein Web-Audio-`DynamicsCompressor` mit Standardwerten (Schwelle −24 dB, weiches Knie) drückt schon normale Pegel zusammen: Das Zischen wurde dadurch fast unabhängig vom Trigger-Druck. Für Pegelunterschiede nur als Begrenzer nahe Vollaussteuerung einsetzen.
-- Software-GL rendert nur ~10 fps. Zeitbasierte Verfahren (Schütteln, Filter) sind dort nicht aussagekräftig. Sie haben Unit-Tests bei 72 Hz, und die E2E-Tests nutzen feste Frame-Zeit.
+- Software-GL rendert nur ~10 fps. Zeitbasierte Verfahren (Schütteln, Filter) sind dort nicht aussagekräftig. Sie haben Unit-Tests bei 72 Hz.
 - Offscreen-Malen in eine RenderTarget-Textur während einer `XRSession` funktioniert (xr.enabled kurz abschalten).
 
 ## Offene Fragen (Stand 2026-11-30)

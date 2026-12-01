@@ -41,7 +41,7 @@ if (id === 'gallery') {
 } else if (SPIKES[id]) {
   SPIKES[id].load().then((spike) => {
     const app = new App(spike);
-    (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, cone, sfx, store: { PosterStore } }; // Test-Hook (tests/e2e)
+    (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, cone, sfx, store: { PosterStore } }; // Debug-Hook (Konsole)
     return app.start();
   });
 } else {
