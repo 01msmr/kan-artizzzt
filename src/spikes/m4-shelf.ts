@@ -56,9 +56,7 @@ const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
  * (plus `canNozzleOffset`, Standard 0), die Dosenachse liegt in der grün-blauen Ebene und ist um diesen Winkel von Grün Richtung Blau gedreht.
  * Die Düse sprüht seitlich (rot, ±x): rechte Hand nach links, linke gespiegelt. Auf der Quest abzustimmen.
  */
-const CAN_AXIS_TILT_DEG = 30;
-/** Zusätzliche Drehung der ganzen Dose um den Ursprung (Düse) um die Grip-Hochachse (grün), von oben gesehen: Rechte Hand: 40° gegen den Uhrzeigersinn (die nach links zeigende Düse dreht zum Körper hin), linke Hand gespiegelt (im Uhrzeigersinn). */
-const CAN_YAW_DEG = 40;
+const CAN_AXIS_TILT_DEG = 70;   // 30° + zusätzlich 40° um die Sprührichtung (violette Achse), beides in der grün-blauen Ebene von Grün nach Blau
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 /** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */
@@ -138,7 +136,6 @@ export class M4Shelf extends M1Placement {
     return v && v.length === 3 && v.every(Number.isFinite) ? [v[0], v[1], v[2]] : [...CAN_NOZZLE_OFFSET];
   })();
   canAxisTiltDeg = CAN_AXIS_TILT_DEG;
-  canYawDeg = CAN_YAW_DEG;
   private readonly tmpBasis = new THREE.Matrix4();
   private readonly tmpQ = new THREE.Quaternion();
   stencilIdx = STENCILS.length;
@@ -930,8 +927,7 @@ export class M4Shelf extends M1Placement {
       // z' = entgegen der Sprührichtung (−z' ist die Düse), x' = y' × z'
       const t = THREE.MathUtils.degToRad(this.canAxisTiltDeg), sd = side === 'right' ? -1 : 1;   // rechte Hand sprüht nach links (−x)
       const y = new THREE.Vector3(0, -Math.cos(t), -Math.sin(t)), z = new THREE.Vector3(-sd, 0, 0), x = new THREE.Vector3().crossVectors(y, z);
-      const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(side === 'right' ? this.canYawDeg : -this.canYawDeg));
-      const q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(yaw).premultiply(h.gripQuat);
+      const q = this.tmpQ.setFromRotationMatrix(this.tmpBasis.makeBasis(x, y, z)).premultiply(h.gripQuat);
       held.ndir.set(0, 0, -1).applyQuaternion(q);
       held.noz.set(this.canNozzleOffset[0] * (side === 'right' ? 1 : -1), this.canNozzleOffset[1], this.canNozzleOffset[2]).applyQuaternion(h.gripQuat).add(h.gripPos);
       held.mesh.quaternion.copy(q);
