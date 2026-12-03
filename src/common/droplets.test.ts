@@ -62,7 +62,9 @@ describe('Tröpfchen', () => {
 
   it('Bewegung verteilt dieselbe Menge auf den Weg: schnell wird dünner (Fläche gleich, Dichte kleiner)', () => {
     const slow = run(base({ flow: 0.3 })), fast = run(base({ flow: 0.3, bx: 560 }));          // 60 px in einem Frame
-    expect(fast.st.area / slow.st.area).toBeGreaterThan(0.9); expect(fast.st.area / slow.st.area).toBeLessThan(1.1);
+    let aSlow = 0, aFast = 0;                                                                  // Fläche über mehrere Stellen mitteln (ortsfestes Rauschen macht einzelne Stellen dichter oder dünner)
+    for (let i = 0; i < 12; i++) { aSlow += run(base({ flow: 0.3, ax: 500 + 37 * i, bx: 500 + 37 * i })).st.area; aFast += run(base({ flow: 0.3, ax: 500 + 37 * i, bx: 560 + 37 * i })).st.area; }
+    expect(aFast / aSlow).toBeGreaterThan(0.9); expect(aFast / aSlow).toBeLessThan(1.1);
     const inCore = (r: { b: DropletBuffer }, x: number, R = 8) => { let n = 0; for (let k = 0; k < r.b.count; k++) if (Math.hypot(r.b.data[k * 3] - x, r.b.data[k * 3 + 1] - 500) < R) n++; return n; };
     expect(inCore(fast, 530)).toBeLessThan(inCore(slow, 500) * 0.5);
     let xmax = 0; for (let k = 0; k < fast.b.count; k++) xmax = Math.max(xmax, fast.b.data[k * 3]);
@@ -151,7 +153,7 @@ describe('Tröpfchen mit Schablone', () => {
     // Profil quer zur Kante in 1-mm-Schritten relativ zum Spray ohne Schablone (Düse 20 cm hoch, 1 px ≈ 0,78 mm)
     const bins = (masks: StencilMask[]) => {
       const out = new Array(30).fill(0);                               // −15 … +15 mm um die Kante (y = 500)
-      for (let seed = 0; seed < 80; seed++) {
+      for (let seed = 0; seed < 300; seed++) {
         const { b } = run(seg(masks, { seed, poseA: [0, 0, 256], poseB: [0, 0, 256], ay: 506, by: 506, reach: 900 }));
         for (const [, y] of pts(b)) { const i = Math.floor((y - 500) / (PX / 1000) + 15); if (i >= 0 && i < 30) out[i]++; }
       }
@@ -163,7 +165,7 @@ describe('Tröpfchen mit Schablone', () => {
     expect(wall.slice(0, 13).every((v) => v < 0.03)).toBe(true);        // direkt an der Wand: scharf, nichts unter der Kante
     expect(wall.slice(17).every((v) => v > 0.93)).toBe(true);           // und daneben volle Dichte
     expect(gap[8]).toBeGreaterThan(0.01); expect(gap[8]).toBeLessThan(0.3);   // mit Abstand: Tröpfchen auch unter der Kante (7 mm)
-    for (let i = 6; i < 24; i += 3) expect(gap[i + 3]).toBeGreaterThanOrEqual(gap[i] - 0.08);   // steigt allmählich an
+    for (let i = 6; i < 24; i += 3) expect(gap[i + 3]).toBeGreaterThanOrEqual(gap[i] - 0.1);   // steigt allmählich an
     expect(gap[26]).toBeGreaterThan(0.9);                                 // daneben volle Dichte
     expect(gap.slice(6, 22).filter((v) => v > 0.1 && v < 0.9).length).toBeGreaterThanOrEqual(5);   // breiter Übergang (kein Sprung)
   });

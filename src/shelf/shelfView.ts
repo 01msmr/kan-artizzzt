@@ -3,6 +3,7 @@ import palette from '../data/palette.json';
 import { CAPS } from '../core/cans';
 import type { WallShelf } from '../core/shelf';
 import { add, dot, scale, sub, type Vec3 } from '../core/vec';
+import { makeMarkerMesh } from './markerWallView';
 
 /** Abstand Boden → Dosenmitte × 2 (die Dose reicht von −0,105 bis +0,0645 um ihre Mitte; Regalbretter liegen unter dem Boden). */
 export const CAN_HEIGHT = 0.21;
@@ -185,6 +186,9 @@ export class ShelfView {
   /** Zufälliger Stand je Platz (Versatz in x/z, Drehung um y); wird neu gewürfelt, wenn eine andere Dose dort steht. */
   private jitter = new Map<string, { can: unknown; dx: number; dz: number; rot: number }>();
   private caps = new Map<string, THREE.Group>();
+  /** Marker-Ablage: kleines Brett links neben dem Düsen-Tablett, der Marker liegt neben der ersten Düse. */
+  readonly markerSlot: Vec3;
+  readonly markerMesh: THREE.Group;
   private capHover = new Set<string>();
   private hover = new Set<string>();
 
@@ -216,6 +220,17 @@ export class ShelfView {
     const tray = new THREE.Mesh(new THREE.BoxGeometry(width, 0.014, 0.1), wood);
     tray.position.set(0, trayY - 0.017, 0.05);
     this.group.add(tray);
+    // Marker liegt unten neben der ersten Düse auf einem eigenen kleinen Brett, das das Tablett nach links verlängert
+    const mx = -width / 2 - 0.1;
+    const mboard = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.014, 0.1), wood);
+    mboard.position.set(mx, trayY - 0.017, 0.05);
+    this.group.add(mboard);
+    this.markerSlot = [mx, trayY + 0.002, 0.045];
+    this.markerMesh = makeMarkerMesh();
+    this.markerMesh.rotation.z = Math.PI / 2;                      // liegt waagerecht: Körper nach links, Spitze (Ursprung des Meshes) rechts, zur ersten Düse hin
+    this.markerMesh.rotation.y = 0.2;
+    this.markerMesh.position.set(mx + 0.0825, trayY + 0.003, 0.045);
+    this.group.add(this.markerMesh);
     for (const cs of shelf.capSlots) {
       const def = CAPS.find((c) => c.id === cs.capId)!;
       const m = makeCapMesh(def.hex);
@@ -244,6 +259,9 @@ export class ShelfView {
   }
 
   setHover(ids: Iterable<string>, capIds: Iterable<string> = []): void { this.hover = new Set(ids); this.capHover = new Set(capIds); }
+
+  /** Marker auf dem Brett zeigen/verbergen (verborgen, solange eine Hand ihn hält) und hervorheben. */
+  setMarker(visible: boolean, hover = false): void { this.markerMesh.visible = visible; this.markerMesh.scale.setScalar(hover ? 1.15 : 1); }
 
   /** Sichtbarkeit, Füllstand und Hervorhebung der Dosen im Regal aus dem Logikzustand übernehmen. */
   sync(): void {

@@ -37,6 +37,8 @@ export interface ConeSegmentIn {
   soft: number;
   seed: number;
   pxPerM: number;
+  /** Sprenkel-Stärke (Pinsel-`grain`, 0,6 = normal): bestimmt den Anteil grober Spritzer. Der Aufrufer koppelt sie an Abstand und Durchmischung (spray.ts, sprayBrush). */
+  grain?: number;
   /** Schablonen zwischen Düse und Wand: Tröpfchen, die auf ihrem undurchlässigen Teil auftreffen, kommen nicht durch. */
   masks?: readonly StencilMask[];
 }
@@ -82,6 +84,22 @@ const TABLE = 32;
  * Wand und ist an der Wand null (scharfe Kante).
  */
 const SCATTER = 0.1;
+/** Mitte des Kegels ist bis zu 1,5-mal dichter als der Rand (relativ zur Achse: Rand 0,67). */
+const CENTER_BOOST = 0.5;
+/** Unregelmäßigkeit: räumliches Rauschen (Zellen ≈ 4 mm und 10 mm, ortsfest) und flache Keulen im Azimut. Mittelwerte werden über mehr Tröpfchen ausgeglichen. */
+const NOISE_A = 0.3, LOBE_A = 0.2;
+const E_NOISE = 1 - NOISE_A * 0.5, E_LOBE = 1 / (1 + LOBE_A);
+const ihash = (x: number, y: number): number => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+/** Ortsfestes Wertrauschen 0..1 (bilinear, zwei Größen): gleiche Stellen der Wand bleiben dichter oder dünner, egal wie oft man darüber sprüht. */
+function valueNoise(x: number, y: number, cell1: number, cell2: number): number {
+  const one = (cell: number) => {
+    const gx = x / cell, gy = y / cell, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = ihash(ix, iy), b = ihash(ix + 1, iy), c = ihash(ix, iy + 1), d = ihash(ix + 1, iy + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+  return 0.6 * one(cell1) + 0.4 * one(cell2);
+}
 const fr = Math.fround;
 
 /** Profil des Kegels: 1 im Kern, weicher Abfall zum Rand (Breite im Winkelraum: β · soft, mindestens ein Zwanzigstel). */
@@ -111,7 +129,7 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
   let omega = 0;
   for (let i = 0; i < TABLE; i++) {
     const th = (i + 0.5) * dth;
-    const w = profile(th, beta, soft) * Math.sin(th) * dth;
+    const w = profile(th, beta, soft) * Math.sin(th) * dth * (1 + CENTER_BOOST * (1 - (i + 0.5) / TABLE)) / (1 + CENTER_BOOST);   // Mitte voller, Rand dünner (Achse bleibt = Deckung ρ)
     omega += w; cdf[i + 1] = omega;
   }
   omega *= 2 * Math.PI;
@@ -134,8 +152,12 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const m = Math.sqrt(-2 * Math.log(u)); spare = m * Math.sin(2 * Math.PI * v); return m * Math.cos(2 * Math.PI * v);
   }; })();
 
-  const fineArea = total * (1 - cfg.coarseShare), coarseArea = total * cfg.coarseShare;
-  const medPx = cfg.medianMm * mmPx;
+  const coarseShare = Math.min(0.45, cfg.coarseShare * Math.max(0.05, (s.grain ?? 0.6) / 0.6));       // Sprenkel: stärker bei kleinem Abstand und ungeschüttelt (spray.ts)
+  const distM = hMid / s.pxPerM;
+  const medScale = 1.2 - 0.5 * Math.min(1, Math.max(0, (distM - 0.04) / 0.31));                          // nah etwas gröbere, weiter weg feinere Partikel (kaum einzeln sichtbar)
+  const comp = 1 / (E_NOISE * E_LOBE);                                                                  // Ausgleich für die Ausdünnung unten
+  const fineArea = total * comp * (1 - coarseShare), coarseArea = total * comp * coarseShare;
+  const medPx = cfg.medianMm * medScale * mmPx;
   const meanFine = Math.PI * medPx * medPx * Math.exp(2 * cfg.sigma * cfg.sigma);     // E[π r²] der Log-Normalverteilung
   const c0 = cfg.coarseMinMm * mmPx, c1 = cfg.coarseMaxMm * mmPx;
   const meanCoarse = Math.PI * (c0 * c0 + c0 * c1 + c1 * c1) / 3;
@@ -176,6 +198,11 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const sdist = ph / -dz;
     const wx = nx + dx * sdist, wy = ny + dy * sdist;
     if (Math.hypot(wx - hx, wy - hy) > reach) return;               // außerhalb der Reichweite (Begrenzung der Spur)
+    // leicht unregelmäßiger Kegel: ortsfestes Rauschen und flache Keulen im Azimut (langsam wechselnd mit der Lage der Düse)
+    if (rng() > 1 - NOISE_A * (1 - valueNoise(wx, wy, 4 * mmPx, 10 * mmPx))) return;
+    const ph1 = ihash(Math.round(hx / (24 * mmPx)), Math.round(hy / (24 * mmPx))) * 6.2832;
+    const lobe = 0.5 * Math.sin(2 * psi + ph1) + 0.3 * Math.sin(3 * psi + 1.7 * ph1) + 0.2 * Math.sin(5 * psi + 2.3 * ph1);
+    if (rng() > (1 + LOBE_A * lobe) / (1 + LOBE_A)) return;
     let scatterPx = 0;                                              // Streuung dieses Tröpfchens (nur an der Kante einer Schablone, siehe SCATTER)
     if (masks) {                                                    // Strahl ↔ Schablonenebene (Höhe zs über der Wand)
       for (const m of masks) {

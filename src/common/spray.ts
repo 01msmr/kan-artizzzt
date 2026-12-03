@@ -24,6 +24,22 @@ export function computeSpray(distM: number, cap: Cap, trigger: number, dt: numbe
   const d = Math.min(Math.max(distM, 0.02), 1.0);
   const radiusM = Math.tan((cap.coneDeg * Math.PI) / 360) * (d + APEX_BACK_M);
   const falloff = 1 / (1 + d / 0.15); // invers linear mit dem Abstand
-  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 4.56);
+  const nearBoost = 1 + 1.2 * Math.exp(-d / 0.06);                      // nah deckend: bei 3 cm ×1,7, bei 12 cm ×1,2, ab 25 cm ≈ ×1
+  const flow = Math.min(1, cap.flow * trigger * dt * falloff * nearBoost * 4.1);
   return { radiusM, flow };
+}
+
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * Pinsel des Kegelsprays nach Abstand und Durchmischung (Tröpfchenmodell):
+ *  - Rand: nah eng und recht scharfkantig, mit Abstand breiter und weicher (nie ganz scharf)
+ *  - Sprenkel (grain, 0,6 = normal): nah ungeschüttelt deutlich stärker, weit weg schwächer als zuvor, mit Abstand schwächer
+ * @param spit Spuck-Stärke der Dose 0..1 (ungeschüttelt oder wenig Druck, siehe CanState.spray)
+ */
+export function sprayBrush(cap: { soft: number }, distM: number, spit: number): { soft: number; grain: number } {
+  const near = Math.exp(-distM / 0.06);
+  const soft = cap.soft * (0.5 + 0.9 * smooth(0.03, 0.30, distM));
+  const base = 0.45 + 0.6 * Math.exp(-distM / 0.18);
+  return { soft, grain: 0.6 * base * (1 + 5 * spit * near) };
 }

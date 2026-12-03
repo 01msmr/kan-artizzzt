@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import type { App } from '../common/app';
 import { APEX_BACK_M, coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
-import { computeSpray } from '../common/spray';
+import { computeSpray, sprayBrush } from '../common/spray';
 import { CanState, CAPS, capById } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
 import { ShakeDetector } from '../core/shaking';
@@ -56,12 +56,15 @@ const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
  * (plus `canNozzleOffset`, Standard 0), die Dosenachse liegt in der grün-blauen Ebene und ist um diesen Winkel von Grün Richtung Blau gedreht.
  * Die Düse sprüht seitlich (rot, ±x): rechte Hand nach links, linke gespiegelt. Auf der Quest abzustimmen.
  */
-const CAN_AXIS_TILT_DEG = 70;   // 30° + zusätzlich 40° um die Sprührichtung (violette Achse), beides in der grün-blauen Ebene von Grün nach Blau
+const CAN_AXIS_TILT_DEG = 65;   // 30° + 40° um die Sprührichtung (violette Achse), davon 5° zurückgedreht, in der grün-blauen Ebene von Grün nach Blau
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 /** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */
 const SKETCH_COLOR = 0x4f7cff;
-const SKETCH_BRUSH = { soft: 0.25, grain: 0.55 };
+/** Marker auf dem Poster: deckender, dicker Strich (Ø 1,6 cm) in Skizzenblau. */
+const SKETCH_BRUSH = { soft: 0.1, grain: 0 };
+const MARKER_POSTER_R_M = 0.008;
+const GRAB_RADIUS_MARKER = 0.1;
 const PIN_MAX_DIST = 0.02;       // Schablone an der Wand (weniger als 2 cm): Trigger = anheften
 const PIN_MAX_SPEED = 0.1;       // ... und nicht, solange sie gerade schnell über die Wand wischt (m/s)
 const PIN_Z_M = 0.004;           // angeheftete Schablone liegt fast an der Wand
@@ -144,6 +147,9 @@ export class M4Shelf extends M1Placement {
   penMode: Record<Side, boolean> = { left: false, right: false };
   private stencilMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
   private stencilLatch: Record<Side, boolean> = { left: false, right: false };
+  /** Marker in der Hand: wird wie eine Dose aus der Ablage neben der ersten Düse genommen (Grip), erneuter Grip-Druck legt ihn zurück. */
+  markerHeld: Record<Side, boolean> = { left: false, right: false };
+  private markerFlying: { mesh: THREE.Group; t: number } | null = null;
   /** XR: die Hand, die zuerst eine Dose gewählt hat. Sie ist die aktive Sprühhand und zeigt keine Schablonen (die hält die andere Hand). Wird mit dem Poster zurückgesetzt. */
   activeSide: Side | null = null;
   /** Farbe auf der gehaltenen Schablone je Hand und ihr Schatten auf der Wand. */
@@ -361,7 +367,7 @@ export class M4Shelf extends M1Placement {
     const cur: V2 = [loc[0], loc[1]];
     const onWall = !!wall.fieldAt(cur, 0.02) || wall.scales.some((sc) => sc.contains(cur, 0.02)) || !!wall.activeScale;
     // Vorzeichnung auf dem Poster (Skizzenebene unter der Farbe), wenn der Marker nicht über der Marker-Wand ist
-    this.sketchStep(app, side, tip, drawing && !onWall);
+    this.sketchStep(app, side, tip, h.trigger > 0.3 && !onWall);          // Kontakt wird gegen die Posterebene geprüft (sketchStep)
     if (!drawing || !onWall) {
       if (this.markerLast[side]) this.finishScale(app, h);        // Marker abgesetzt: gezogene Skala übernehmen
       this.markerLast[side] = null;
@@ -391,7 +397,7 @@ export class M4Shelf extends M1Placement {
     const inside = uv.u >= 0 && uv.u <= 1 && uv.v >= 0 && uv.v <= 1 && Math.abs(off) <= MARKER_DRAW_DIST + 0.004;
     if (!on || !inside) { poster.paint.end(key); return; }
     poster.paint.extend(key, {
-      x: uv.u * poster.painter.width, y: uv.v * poster.painter.height, r: Math.max(1, (MARKER_WIDTH_M / 2) * poster.pxPerM), flow: 0.9,
+      x: uv.u * poster.painter.width, y: uv.v * poster.painter.height, r: Math.max(1, MARKER_POSTER_R_M * poster.pxPerM), flow: 0.98,
       color: SKETCH_COLOR, brush: SKETCH_BRUSH, dripFactor: 0, surface: 'sketch', dwellFrames: app.renderer.xr.isPresenting ? 0 : DESKTOP_DWELL_FRAMES,
     });
     poster.lock();
@@ -589,7 +595,7 @@ export class M4Shelf extends M1Placement {
    * Trigger: Schablone an der Wand = anheften; sonst Marker, solange der Trigger gedrückt ist (die Entscheidung gilt ab dem Drücken).
    */
   /** Die aktive Sprühhand (XR) hat keine Schablonen. */
-  private noStencils(side: Side): boolean { return this.sceneRef !== undefined && this.activeSide === side; }
+  private noStencils(side: Side): boolean { return this.sceneRef !== undefined && (this.activeSide === side || this.markerHeld[side]); }
 
   private freeHandStep(app: App, side: Side, dt: number): void {
     const h = this.hand(app, side);
@@ -618,13 +624,11 @@ export class M4Shelf extends M1Placement {
     if (!pose) {
       const m = this.stencilMesh[side]; if (m) m.visible = false;
       this.updateStencilShadow(app, side, null, false);
-      this.markerStep(app, side, true);
+      this.markerStep(app, side, false);
       return;
     }
     const canPin = pose.inside && (xr ? pose.dz <= PIN_MAX_DIST && pose.dz >= -0.02 : true) && this.handSpeed[side] < PIN_MAX_SPEED;
-    if (!this.penMode[side] && h.pressed('trigger')) {
-      if (canPin) this.pinStencil(app, side, pose); else this.penMode[side] = true;
-    }
+    if (h.pressed('trigger') && canPin) this.pinStencil(app, side, pose);
     let m = this.stencilMesh[side];
     if (!m || m.userData.defId !== pose.mask.def.id) {
       if (m) disposeStencilMesh(m);
@@ -636,7 +640,7 @@ export class M4Shelf extends M1Placement {
     m.visible = !this.penMode[side];
     if (m.visible) { this.placeStencilMesh(m, pose.world, pose.angle); setStencilTint(m, canPin ? TINT_READY : TINT_NORMAL); }
     this.updateStencilShadow(app, side, m.visible ? pose : null, canPin);
-    this.markerStep(app, side, this.penMode[side]);
+    this.markerStep(app, side, false);
   }
 
   /** Schatten der losen Schablone auf der Wand (Licht = Kopf): Position perspektivisch, weicher und blasser mit dem Abstand. */
@@ -747,6 +751,9 @@ export class M4Shelf extends M1Placement {
   private clearShelf(keepEnvironment = false): void {
     this.torn = null; this.leaving = null;
     this.activeSide = null;
+    this.markerHeld = { left: false, right: false };
+    this.markerFlying?.mesh.removeFromParent(); this.markerFlying = null;
+    this.view?.setMarker(true);
     for (const p of this.pinned) disposeStencilMesh(p.mesh);
     this.pinned = [];
     for (const sd of ['left', 'right'] as Side[]) { if (this.stencilMesh[sd]) disposeStencilMesh(this.stencilMesh[sd]!); this.stencilMesh[sd] = null; this.penMode[sd] = false; this.stencilPaint[sd] = null; if (this.stencilShadow[sd]) { disposeStencilMesh(this.stencilShadow[sd]!); this.stencilShadow[sd] = null; } }
@@ -783,6 +790,7 @@ export class M4Shelf extends M1Placement {
       this.handle(app, side, dt, poster);
     }
     this.updateFalling(app, dt);
+    this.updateMarkerFlight(app, dt);
 
     view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x), sides.map((s) => this.capHover[s]).filter((x): x is string => !!x));
     view.sync();
@@ -876,7 +884,8 @@ export class M4Shelf extends M1Placement {
     const pt = this.interactionPoint(app, side);
     let held = this.held[side];
 
-    if (this.torn?.side === side) { poster.paint.end(side); this.markerStep(app, side); return; }
+    if (this.torn?.side === side) { poster.paint.end(side); this.markerStep(app, side, this.markerHeld[side]); return; }
+    if (this.markerHeld[side]) { this.handleMarker(app, side); return; }
     const hc = this.heldCap[side];
     if ((held || hc) && this.markerMesh[side]) this.markerMesh[side]!.visible = false;
     if ((held || hc) && this.stencilMesh[side]) this.stencilMesh[side]!.visible = false;
@@ -885,6 +894,15 @@ export class M4Shelf extends M1Placement {
 
     let justGrabbed = false;
     if (!held) {
+      const mk = this.view && pt && !this.markerHeld.left && !this.markerHeld.right && !this.markerFlying && distance(pt, this.view.toWorld(this.view.markerSlot)) <= (xr ? GRAB_RADIUS_MARKER : GRAB_RADIUS_MARKER - 0.01);
+      this.view?.setMarker(!this.markerHeld.left && !this.markerHeld.right && !this.markerFlying, !!mk);
+      if (mk && h.pressed('squeeze')) {
+        this.markerHeld[side] = true;
+        this.view!.setMarker(false);
+        this.hover[side] = null; this.capHover[side] = null;
+        app.input.pulse(h, 0.5, 40); app.sfx.once('grab', this.view!.toWorld(this.view!.markerSlot));
+        return;
+      }
       const cand = pt ? this.nearestSlot(pt, xr ? GRAB_RADIUS_XR : GRAB_RADIUS_DESKTOP) : null;
       const capCand = xr && pt && !cand ? this.nearestCapSlot(pt, GRAB_RADIUS_CAP) : null;
       this.hover[side] = cand?.id ?? null;
@@ -960,6 +978,46 @@ export class M4Shelf extends M1Placement {
 
     // --- Sprühen ---
     this.spray(app, side, dt, poster, h);
+  }
+
+  /** Hand mit Marker: zeichnet auf der Marker-Wand und dem Poster; erneuter Grip-Druck legt ihn zurück (er fliegt zur Ablage neben der ersten Düse). */
+  private handleMarker(app: App, side: Side): void {
+    const h = this.hand(app, side);
+    if (this.stencilMesh[side]) this.stencilMesh[side]!.visible = false;
+    if (this.stencilShadow[side]) this.stencilShadow[side]!.visible = false;
+    if (h.valid && h.pressed('squeeze')) { this.releaseMarker(app, side); return; }
+    this.markerStep(app, side, true);
+  }
+
+  private releaseMarker(app: App, side: Side): void {
+    this.markerHeld[side] = false;
+    this.poster?.paint.end(`sketch-${side}`);
+    this.markerLast[side] = null;
+    const mesh = this.markerMesh[side];
+    this.markerMesh[side] = null;
+    app.input.pulse(this.hand(app, side), 0.3, 40);
+    if (mesh && this.view) { this.markerFlying = { mesh, t: 0 }; app.sfx.once('tick', tup(mesh.position)); }
+    else { mesh?.removeFromParent(); this.view?.setMarker(true); }
+  }
+
+  /** Der losgelassene Marker wird zur Ablage gezogen, dreht sich in die liegende Lage und rastet ein. */
+  private updateMarkerFlight(app: App, dt: number): void {
+    const f = this.markerFlying;
+    if (!f || !this.view) return;
+    f.t += dt;
+    const slotWorld = new THREE.Vector3(...this.view.toWorld(this.view.markerSlot));
+    const trayQ = new THREE.Quaternion(); this.view.group.getWorldQuaternion(trayQ); trayQ.multiply(this.view.markerMesh.quaternion);
+    const target = new THREE.Vector3(); this.view.markerMesh.getWorldPosition(target);
+    const to = target.clone().sub(f.mesh.position), dist = to.length();
+    const step = Math.min(dist, (Math.min(5, 0.7 + 7 * f.t) + dist * 2) * dt);
+    if (dist > 1e-4) f.mesh.position.addScaledVector(to, step / dist);
+    f.mesh.quaternion.slerp(trayQ, Math.min(1, 10 * dt));
+    if (dist - step <= 0.01 || f.t > 3) {
+      f.mesh.removeFromParent();
+      this.markerFlying = null;
+      this.view.setMarker(true);
+      app.sfx.once('shelfReturn', tup(slotWorld));
+    }
   }
 
   private release(app: App, side: Side, pt: Vec3 | null): void {
@@ -1055,7 +1113,7 @@ export class M4Shelf extends M1Placement {
       const pose = xrNow ? poseFromRay(o, d, poster.rect, ppm, APEX_BACK_M) : { ax: 0, ay: 0, h: (DESKTOP_DIST + APEX_BACK_M) * ppm };
       return pose ? coneSpec(pose, cap.coneDeg, ppm) : undefined;
     };
-    const color = colorHex(held.can.colorId), brush = { soft: cap.soft, grain: cap.grain };
+    const color = colorHex(held.can.colorId), brush = cap.rollSensitive ? { soft: cap.soft, grain: cap.grain } : sprayBrush(cap, dist, tick.sputter);
     const dwellFrames = xrNow ? 0 : DESKTOP_DWELL_FRAMES;
 
     const masks = this.stencilMasks(app, side);
