@@ -9,16 +9,25 @@ export const INK_COLOR = '#4f7cff';       // Skizzenblau: derselbe Marker schrei
 /** Dicker Marker: 10 mm Strichbreite. */
 export const MARKER_WIDTH_M = 0.010;
 
-/** Dicker Marker (Mesh, Spitze im Ursprung, Körper entlang +y). */
+/**
+ * Dicker Permanentmarker nach dem Vorbild eines Edding 3000 (Länge ca. 15 cm, Ø 2,3 cm): schwarzer Schaft mit weißem Etikettband, grünes Kappenende mit Metall-Clip,
+ * konisch zulaufende Spitze mit Filzstift. Spitze im Ursprung, Körper entlang +y. Ohne Schrift und Markenzeichen.
+ */
 export function makeMarkerMesh(): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.12, 16), new THREE.MeshBasicMaterial({ color: 0xeceff1 }));
-  body.position.y = 0.075;
-  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.0125, 0.015, 16), new THREE.MeshBasicMaterial({ color: INK_COLOR }));
-  tip.position.y = 0.0075;
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.04, 16), new THREE.MeshBasicMaterial({ color: INK_COLOR }));
-  cap.position.y = 0.14;
-  g.add(body, tip, cap);
+  const mat = (c: number) => new THREE.MeshBasicMaterial({ color: c });
+  const part = (geo: THREE.BufferGeometry, color: number, y: number) => { const m = new THREE.Mesh(geo, mat(color)); m.position.y = y; g.add(m); return m; };
+  const cyl = (r0: number, r1: number, h: number) => new THREE.CylinderGeometry(r1, r0, h, 20);    // r0 unten (zur Spitze), r1 oben
+  part(cyl(0.0032, 0.0042, 0.012), 0x4f7cff, 0.006);                 // Filzspitze (Skizzenblau wie der Strich)
+  part(cyl(0.0042, 0.0072, 0.006), 0xb8bcc2, 0.015);                 // Metallring an der Spitze
+  part(cyl(0.0072, 0.0115, 0.030), 0x1d1e20, 0.033);                 // konischer Schaftansatz
+  part(cyl(0.0115, 0.0115, 0.060), 0x1d1e20, 0.078);                 // schwarzer Schaft
+  part(cyl(0.0119, 0.0119, 0.020), 0xf4f4f2, 0.075);                 // weißes Etikettband
+  part(cyl(0.0120, 0.0120, 0.007), 0x2e9b3a, 0.103);                 // grüner Ring
+  part(cyl(0.0124, 0.0124, 0.050), 0x2e9b3a, 0.1335);                // grünes Kappenende
+  part(new THREE.SphereGeometry(0.0124, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0x2e9b3a, 0.1585);   // abgerundetes Ende
+  const clip = part(new THREE.BoxGeometry(0.0035, 0.044, 0.007), 0xc3c7cc, 0.139);                    // Metall-Clip an der Kappe
+  clip.position.x = 0.0134;
   return g;
 }
 
