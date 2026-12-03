@@ -1,3 +1,4 @@
+import { cloud } from './poster/cloud';
 import { App, type Spike } from './common/app';
 import * as painter from './common/painter';
 import * as paintSession from './poster/paintSession';
@@ -44,6 +45,13 @@ if (id === 'gallery' || id.startsWith('gallery/')) {
   SPIKES[id].load().then((spike) => {
     const app = new App(spike);
     (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, cone, sfx, spray: sprayMod, caps: capsMod, store: { PosterStore } }; // Debug-Hook (Konsole)
+    // Bisher gemalte Poster mit in die Galerie nehmen (nur wenn schon ein Name da ist), und nach jedem Speichern ohne Namen darauf hinweisen
+    cloud.on('needName', () => {
+      app.log.log('Poster nur lokal gespeichert. Name anlegen: artizzzt.msmr.co/#gallery (Handy/Quest-Browser), dann lädt es hoch.');
+      app.sfx.once('tick');
+    });
+    cloud.on('uploaded', (d: any) => app.log.log(`In der Galerie ${d.name}: ${d.count} Poster`));
+    void cloud.syncLocal().then((r) => { if (r.uploaded || r.failed) app.log.log(`Galerie-Abgleich: ${r.uploaded} hochgeladen, ${r.failed} fehlgeschlagen`); });
     return app.start();
   });
 } else {
