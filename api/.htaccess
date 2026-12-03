@@ -1,0 +1,8 @@
+Options -Indexes
+# Datenordner (falls api/data genutzt wird) niemals ausliefern
+<IfModule mod_authz_core.c>
+  <FilesMatch "^(meta\.json|poster\.png\.tmp)$">
+    Require all denied
+  </FilesMatch>
+</IfModule>
+RedirectMatch 403 ^/api/data(/|$)
