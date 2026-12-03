@@ -9,7 +9,7 @@
  *   claim   POST  base=<4–8 Zeichen>                 → { name }          legt eine neue Galerie an (Ziffern zufällig)
  *   exists  GET   name                                → { exists, count, max }
  *   list    GET   name                                → { posters: [ Meta… ], count, max }
- *   get     GET   name, id, file=png|thumb|sketch|meta
+ *   get     GET   name, id, file=png|final|thumb|sketch|meta  (png = Canvas transparent, final = auf Papierfarbe zum Herunterladen; &download=1 als Datei)
  *   put     POST  name, id, meta (JSON), png, thumb, sketch?   multipart; legt an oder überschreibt
  *   delete  POST  name, id
  *   zip     GET   name                                → alle Poster als ZIP (PNG)
@@ -86,6 +86,7 @@ function posters(string $gdir): array {
         if (!$m) continue;
         $m['hasSketch'] = is_file($pdir . '/sketch.png');
         $m['bytes'] = array_sum(array_map('filesize', glob($pdir . '/*.png') ?: []));
+        $m['hasFinal'] = is_file($pdir . '/final.png');
         $list[] = $m;
     }
     usort($list, fn($a, $b) => ($b['updatedAt'] ?? 0) <=> ($a['updatedAt'] ?? 0));
@@ -96,6 +97,23 @@ function rrmdir(string $dir): void {
     @rmdir($dir);
 }
 function isPng(string $path): bool { $h = @file_get_contents($path, false, null, 0, 8); return $h === "\x89PNG\r\n\x1a\n"; }
+/** Fertiges Poster: das transparente Canvas auf die Papierfarbe (#f4f1ea) gelegt, wie der Download der lokalen Galerie. */
+function composeFinal(string $png, string $target): void {
+    if (function_exists('imagecreatefrompng')) {
+        $src = @imagecreatefrompng($png);
+        if ($src) {
+            $w = imagesx($src); $h = imagesy($src);
+            $dst = imagecreatetruecolor($w, $h);
+            imagefill($dst, 0, 0, imagecolorallocate($dst, 0xf4, 0xf1, 0xea));
+            imagealphablending($dst, true);
+            imagecopy($dst, $src, 0, 0, 0, 0, $w, $h);
+            imagepng($dst, $target . '.tmp', 6);
+            imagedestroy($src); imagedestroy($dst);
+            if (is_file($target . '.tmp')) { @rename($target . '.tmp', $target); return; }
+        }
+    }
+    @copy($png, $target);                                                       // ohne GD: transparentes PNG
+}
 function safeFilename(string $s): string { $s = preg_replace('/[^\w.\-]+/u', '_', $s) ?: 'poster'; return substr($s, 0, 60); }
 
 $a = (string)($_GET['a'] ?? '');
@@ -134,7 +152,7 @@ switch ($a) {
         if (!is_dir($d)) fail('Dieses Poster gibt es nicht.', 404);
         $file = (string)($_GET['file'] ?? 'png');
         if ($file === 'meta') { $m = readMeta($d); $m ? out($m) : fail('Poster ohne Daten.', 404); }
-        $map = ['png' => 'poster.png', 'thumb' => 'thumb.png', 'sketch' => 'sketch.png'];
+        $map = ['png' => 'poster.png', 'final' => 'final.png', 'thumb' => 'thumb.png', 'sketch' => 'sketch.png'];
         if (!isset($map[$file]) || !is_file($d . '/' . $map[$file])) fail('Datei nicht gefunden.', 404);
         $path = $d . '/' . $map[$file];
         $etag = '"' . substr(md5_file($path), 0, 16) . '"';
@@ -185,6 +203,7 @@ switch ($a) {
         }
         foreach ($files as $target => $tmp) { if (!@move_uploaded_file($tmp, $pdir . '/' . $target . '.tmp') || !@rename($pdir . '/' . $target . '.tmp', $pdir . '/' . $target)) fail('Speichern nicht möglich.', 500); }
         if (empty($files['sketch.png']) && empty($_POST['keepSketch'])) @unlink($pdir . '/sketch.png');   // Skizze nur behalten, wenn mitgeschickt oder ausdrücklich gewünscht
+        composeFinal($pdir . '/poster.png', $pdir . '/final.png');
         file_put_contents($pdir . '/meta.json', json_encode($clean, JSON_UNESCAPED_SLASHES), LOCK_EX);
         out(['ok' => true, 'id' => $id, 'new' => $isNew, 'count' => count(posters($gdir)), 'max' => MAX_POSTERS]);
     }
@@ -210,7 +229,8 @@ switch ($a) {
         if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) fail('ZIP konnte nicht erstellt werden.', 500);
         $used = [];
         foreach ($list as $m) {
-            $png = $d . '/' . $m['id'] . '/poster.png';
+            $png = $d . '/' . $m['id'] . '/final.png';
+            if (!is_file($png)) $png = $d . '/' . $m['id'] . '/poster.png';
             if (!is_file($png)) continue;
             $base = safeFilename((string)($m['name'] ?? $m['id']));
             $fn = $base . '.png'; for ($i = 2; isset($used[$fn]); $i++) $fn = $base . '-' . $i . '.png';

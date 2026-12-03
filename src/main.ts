@@ -38,7 +38,7 @@ addEventListener('hashchange', () => location.reload());
 const id = hashRoute();
 const ui = document.getElementById('ui')!;
 
-if (id === 'gallery') {
+if (id === 'gallery' || id.startsWith('gallery/')) {
   import('./gallery').then((m) => m.showGallery(ui));
 } else if (SPIKES[id]) {
   SPIKES[id].load().then((spike) => {

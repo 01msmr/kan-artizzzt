@@ -33,6 +33,18 @@ put() { code -X POST -F "name=$NAME" -F "id=$1" -F "meta={\"id\":\"$1\",\"name\"
 [ "$(put poster-0002 "Rot Zwei" 2000 "$T/a.png" "$T/a.png")" = 200 ] && ok "Poster mit Skizze" || bad "put sketch"
 code "$API?a=list&name=$NAME" >/dev/null; [ "$(json "d['count']")" = 2 ] && [ "$(json "d['posters'][0]['id']")" = poster-0002 ] && [ "$(json "d['posters'][0]['hasSketch']")" = True ] && ok "Liste neueste zuerst, Skizze erkannt" || bad "list"
 code "$API?a=get&name=$NAME&id=poster-0001&file=png" >/dev/null && cmp -s "$T/out" "$T/a.png" && ok "PNG identisch zurück" || bad "get png"
+Image_px() { python3 -c "from PIL import Image; im=Image.open('$T/out').convert('RGBA'); print(im.getpixel((int(sys.argv[1]),int(sys.argv[2]))))" "$@" 2>/dev/null; }
+python3 -c "from PIL import Image; im=Image.new('RGBA',(8,8),(0,0,0,0)); im.putpixel((1,1),(200,30,30,255)); im.save('$T/t.png')"
+code -X POST -F "name=$NAME" -F "id=poster-trans" -F 'meta={"id":"poster-trans","name":"Transparent","updatedAt":500}' -F "png=@$T/t.png" -F "thumb=@$T/thumb.png" "$API?a=put" >/dev/null
+code "$API?a=get&name=$NAME&id=poster-trans&file=final" >/dev/null
+python3 - "$T" <<'PY' && ok "final.png: Papierfarbe an transparenten Stellen, Farbe bleibt" || bad "final"
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1] + '/out').convert('RGB')
+assert im.getpixel((5, 5)) == (0xf4, 0xf1, 0xea), im.getpixel((5, 5)); assert im.getpixel((1, 1)) == (200, 30, 30), im.getpixel((1, 1))
+PY
+curl -s -D - -o /dev/null "$API?a=get&name=$NAME&id=poster-trans&file=final&download=1" | grep -qi 'attachment; filename="Transparent.png"' && ok "Download mit Dateiname" || bad "disposition"
+[ "$(code -X POST -d "name=$NAME&id=poster-trans" "$API?a=delete")" = 200 ] || bad "cleanup"
 [ "$(code "$API?a=get&name=$NAME&id=poster-0001&file=sketch")" = 404 ] && ok "keine Skizze: 404" || bad "sketch 404"
 [ "$(put poster-0003 "Kein PNG" 3000 "$T/no.png")" = 415 ] && ok "Nicht-PNG abgelehnt" || bad "415"
 [ "$(put poster-0004 "Zu groß" 4000 "$T/big.png")" = 413 ] && ok "über 12 MB abgelehnt" || { echo "Code $(put poster-0004 x 1 "$T/big.png")"; bad "413"; }
