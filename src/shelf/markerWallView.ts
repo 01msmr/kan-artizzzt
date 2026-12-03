@@ -9,16 +9,42 @@ export const INK_COLOR = '#4f7cff';       // Skizzenblau: derselbe Marker schrei
 /** Dicker Marker: 10 mm Strichbreite. */
 export const MARKER_WIDTH_M = 0.010;
 
-/** Dicker Marker (Mesh, Spitze im Ursprung, Körper entlang +y). */
+/** Aufschrift auf dem Marker-Etikett (rotes Rechteck, weiße Schrift). */
+export const MARKER_LABEL = 'adding';
+
+/** Etikett: rotes Rechteck mit weißer Schrift, die entlang des Schafts läuft (Textur 64 × 224 px, Breite = Umfang). */
+function labelTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 224;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#d6161d'; g.fillRect(0, 0, 64, 224);
+  g.translate(32, 112); g.rotate(Math.PI / 2);
+  g.fillStyle = '#fff'; g.font = '700 38px "Hanken Grotesk", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(MARKER_LABEL, 0, 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/**
+ * Dicker Permanentmarker mit Keilspitze: weißer Schaft, schwarze Kappe (ohne Clip), rechteckige Filzspitze in Skizzenblau (wie der Strich) und ein rotes
+ * Etikett mit weißer Schrift auf zwei Seiten. Länge ca. 16,5 cm, Ø 2,3 cm. Spitze im Ursprung, Körper entlang +y.
+ */
 export function makeMarkerMesh(): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.0125, 0.12, 16), new THREE.MeshBasicMaterial({ color: 0xeceff1 }));
-  body.position.y = 0.075;
-  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.0125, 0.015, 16), new THREE.MeshBasicMaterial({ color: INK_COLOR }));
-  tip.position.y = 0.0075;
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.04, 16), new THREE.MeshBasicMaterial({ color: INK_COLOR }));
-  cap.position.y = 0.14;
-  g.add(body, tip, cap);
+  const mat = (c: number) => new THREE.MeshBasicMaterial({ color: c });
+  const part = (geo: THREE.BufferGeometry, color: number, y: number) => { const m = new THREE.Mesh(geo, mat(color)); m.position.y = y; g.add(m); return m; };
+  const cyl = (r0: number, r1: number, h: number) => new THREE.CylinderGeometry(r1, r0, h, 24);       // r0 unten (zur Spitze), r1 oben
+  part(new THREE.BoxGeometry(0.014, 0.012, 0.005), 0x4f7cff, 0.006);                                    // rechteckige Filzspitze (Keil)
+  part(cyl(0.0060, 0.0115, 0.030), 0xf4f4f2, 0.027);                                                    // weiße Spitzenhalterung (konisch)
+  part(cyl(0.0115, 0.0115, 0.073), 0xf4f4f2, 0.0785);                                                   // weißer Schaft
+  part(cyl(0.0124, 0.0124, 0.050), 0x1d1e20, 0.140);                                                    // schwarze Kappe
+  part(new THREE.SphereGeometry(0.0124, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0x1d1e20, 0.165);      // abgerundetes Ende
+  const label = new THREE.MeshBasicMaterial({ map: labelTexture(), side: THREE.FrontSide });
+  for (const start of [-0.7, Math.PI - 0.7]) {                                                          // zwei Etiketten, gegenüber
+    const geo = new THREE.CylinderGeometry(0.0118, 0.0118, 0.050, 16, 1, true, start, 1.4);
+    const m = new THREE.Mesh(geo, label); m.position.y = 0.083; g.add(m);
+  }
   return g;
 }
 

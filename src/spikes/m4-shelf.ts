@@ -31,7 +31,8 @@ interface Pinned { def: StencilDef; mask: StencilMask; mesh: THREE.Group; paint:
 interface Torn { side: Side; grab: Vec3; m0: THREE.Matrix4; delta: Vec3 }
 /** Poster verlässt die Szene: zerknüllt oder in die Mappe geschoben. */
 interface Leaving { kind: 'crumple' | 'mappe'; t: number; m1: THREE.Matrix4; center: Vec3; target: Vec3 }
-interface Falling { can: CanState; mesh: CanMesh; pos: THREE.Vector3; vel: THREE.Vector3; landed: number }
+/** Losgelassene Dose, die zum Regalplatz (oder, wenn leer, zum Eimer) gezogen wird. */
+interface Falling { can: CanState; mesh: CanMesh; pos: THREE.Vector3; vel: THREE.Vector3; landed: number; kind: 'slot' | 'bin'; slotId?: string }
 
 const CONSUMPTION = [
   { name: 'realistisch (1x)', v: 1 },
@@ -55,10 +56,9 @@ const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
  * (plus `canNozzleOffset`, Standard 0), die Dosenachse liegt in der grün-blauen Ebene und ist um diesen Winkel von Grün Richtung Blau gedreht.
  * Die Düse sprüht seitlich (rot, ±x): rechte Hand nach links, linke gespiegelt. Auf der Quest abzustimmen.
  */
-const CAN_AXIS_TILT_DEG = 30;
+const CAN_AXIS_TILT_DEG = 70;   // 30° + zusätzlich 40° um die Sprührichtung (violette Achse), beides in der grün-blauen Ebene von Grün nach Blau
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
-const FLOOR_Y = 0.08;
 /** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */
 const SKETCH_COLOR = 0x4f7cff;
 const SKETCH_BRUSH = { soft: 0.25, grain: 0.55 };
@@ -144,6 +144,8 @@ export class M4Shelf extends M1Placement {
   penMode: Record<Side, boolean> = { left: false, right: false };
   private stencilMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
   private stencilLatch: Record<Side, boolean> = { left: false, right: false };
+  /** XR: die Hand, die zuerst eine Dose gewählt hat. Sie ist die aktive Sprühhand und zeigt keine Schablonen (die hält die andere Hand). Wird mit dem Poster zurückgesetzt. */
+  activeSide: Side | null = null;
   /** Farbe auf der gehaltenen Schablone je Hand und ihr Schatten auf der Wand. */
   private stencilPaint: Record<Side, StencilPaint | null> = { left: null, right: null };
   private stencilShadow: Record<Side, THREE.Group | null> = { left: null, right: null };
@@ -499,7 +501,7 @@ export class M4Shelf extends M1Placement {
 
   /** Die Schablone, die die freie Hand gerade hält und sichtbar hat (nicht im Marker-Modus), sonst null. */
   private heldStencilMask(app: App, side: Side): StencilMask | null {
-    if (this.held[side] || this.heldCap[side] || this.torn?.side === side || this.penMode[side]) return null;
+    if (this.held[side] || this.heldCap[side] || this.torn?.side === side || this.penMode[side] || this.noStencils(side)) return null;
     return this.stencilPose(app, side)?.mask ?? null;
   }
 
@@ -586,11 +588,15 @@ export class M4Shelf extends M1Placement {
    * Die freie Hand (ohne Dose, Kopf oder Poster): hält die gewählte Schablone (Daumenstick wechselt rotierend, zuletzt „keine") oder den Marker.
    * Trigger: Schablone an der Wand = anheften; sonst Marker, solange der Trigger gedrückt ist (die Entscheidung gilt ab dem Drücken).
    */
+  /** Die aktive Sprühhand (XR) hat keine Schablonen. */
+  private noStencils(side: Side): boolean { return this.sceneRef !== undefined && this.activeSide === side; }
+
   private freeHandStep(app: App, side: Side, dt: number): void {
     const h = this.hand(app, side);
     const xr = app.renderer.xr.isPresenting;
+    const none = xr && this.noStencils(side);
     // Auswahl wechseln
-    if (Math.abs(h.stickX) > STENCIL_STICK) {
+    if (!none && Math.abs(h.stickX) > STENCIL_STICK) {
       if (!this.stencilLatch[side]) { this.stencilLatch[side] = true; this.cycleStencil(app, h.stickX > 0 ? 1 : -1, side); }
     } else this.stencilLatch[side] = false;
 
@@ -602,15 +608,16 @@ export class M4Shelf extends M1Placement {
     } else this.lastHandPos[side] = null;
 
     // Grip auf einer angehefteten Schablone nimmt sie ab (sie ist dann in der Hand)
-    if (h.pressed('squeeze') && P) {
+    if (!none && h.pressed('squeeze') && P) {
       const e = this.pinnedAt(P, xr);
       if (e) { this.unpin(app, side, e); }
     }
 
     if (!h.held('trigger')) this.penMode[side] = false;
-    const pose = this.stencilPose(app, side);
+    const pose = none ? null : this.stencilPose(app, side);
     if (!pose) {
       const m = this.stencilMesh[side]; if (m) m.visible = false;
+      this.updateStencilShadow(app, side, null, false);
       this.markerStep(app, side, true);
       return;
     }
@@ -739,6 +746,7 @@ export class M4Shelf extends M1Placement {
 
   private clearShelf(keepEnvironment = false): void {
     this.torn = null; this.leaving = null;
+    this.activeSide = null;
     for (const p of this.pinned) disposeStencilMesh(p.mesh);
     this.pinned = [];
     for (const sd of ['left', 'right'] as Side[]) { if (this.stencilMesh[sd]) disposeStencilMesh(this.stencilMesh[sd]!); this.stencilMesh[sd] = null; this.penMode[sd] = false; this.stencilPaint[sd] = null; if (this.stencilShadow[sd]) { disposeStencilMesh(this.stencilShadow[sd]!); this.stencilShadow[sd] = null; } }
@@ -900,6 +908,7 @@ export class M4Shelf extends M1Placement {
           held = { can, mesh, shake: new ShakeDetector(), pos: new THREE.Vector3(), vel: new THREE.Vector3(), accel: 0, noz: new THREE.Vector3(), ndir: new THREE.Vector3(0, 0, -1) };
           this.held[side] = held;
           justGrabbed = true;
+          if (xr && !this.activeSide) this.activeSide = side;
           this.stowOther(app, side);
           this.hover[side] = null;
           app.input.pulse(h, 0.5, 40);
@@ -964,27 +973,34 @@ export class M4Shelf extends M1Placement {
       if (r.kind === 'slot') { held.mesh.removeFromParent(); app.input.pulse(h, 0.5, 50); app.sfx.once('shelfReturn', pt); return; }
       if (r.kind === 'bin') { held.mesh.removeFromParent(); this.binned++; app.input.pulse(h, 0.3, 50); app.sfx.once('bin', pt); return; }
     }
-    // sonst fällt die Dose (mit der Handgeschwindigkeit)
-    this.falling.push({ can: held.can, mesh: held.mesh, pos: held.pos.clone(), vel: held.vel.clone().multiplyScalar(0.8), landed: 0 });
+    // sonst wird die Dose zurück ins Regal gezogen (leer: in den Eimer), sie fällt nicht zu Boden
+    const slot = held.can.empty ? null : this.shelf!.canSlots.find((sl) => sl.colorId === held.can.colorId && !sl.can);
+    this.falling.push({ can: held.can, mesh: held.mesh, pos: held.pos.clone(), vel: held.vel.clone().multiplyScalar(0.5), landed: 0, kind: slot ? 'slot' : 'bin', slotId: slot?.id });
+    app.sfx.once('tick', tup(held.pos));
   }
 
+  /** Losgelassene Dosen: werden mit anziehender Geschwindigkeit zu ihrem Regalplatz (leer: zum Eimer) gezogen, richten sich auf und rasten dort ein. */
   private updateFalling(app: App, dt: number): void {
+    if (!this.view || !this.shelf) return;
+    const worldQ = new THREE.Quaternion();
+    this.view.group.getWorldQuaternion(worldQ);
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const f = this.falling[i];
-      f.vel.y -= 9.81 * dt;
-      f.pos.addScaledVector(f.vel, dt);
-      if (f.pos.y <= FLOOR_Y) {
-        if (f.landed === 0) app.sfx.once('thud', [f.pos.x, FLOOR_Y, f.pos.z]);          // Aufprall, einmal
-        f.pos.y = FLOOR_Y; f.vel.set(0, 0, 0); f.landed += dt;
-        f.mesh.rotation.z = Math.PI / 2;
-      }
+      let slot = f.kind === 'slot' && f.slotId ? this.shelf.canSlots.find((sl) => sl.id === f.slotId) : null;
+      if (slot && (slot.can || f.can.empty)) slot = null;                       // Platz inzwischen belegt oder Dose leer geworden: Eimer
+      const targetLocal: Vec3 = slot ? slot.pos : this.shelf.binPos;
+      const target = new THREE.Vector3(...this.view.toWorld(targetLocal));
+      f.landed += dt;
+      const to = target.clone().sub(f.pos), dist = to.length();
+      const speed = Math.min(5, 0.7 + 7 * f.landed) + dist * 2;                 // zieht an: erst langsam, dann schneller, nahe am Ziel sanft
+      const step = Math.min(dist, speed * dt);
+      if (dist > 1e-4) f.pos.addScaledVector(to, step / dist);
+      f.mesh.quaternion.slerp(worldQ, Math.min(1, 10 * dt));
       f.mesh.position.copy(f.pos);
-      if (f.landed > 3) {
-        // nach 3 s zurück ins Regal (angebrochen und Platz frei), sonst weg
-        if (!f.can.empty) {
-          const slot = this.shelf!.canSlots.find((s) => s.colorId === f.can.colorId);
-          if (slot) this.shelf!.returnCan(f.can, slot.pos);
-        }
+      if (dist - step <= 0.01 || f.landed > 4) {
+        const r = slot ? this.shelf.returnCan(f.can, targetLocal) : { kind: 'bin' as const };
+        if (r.kind === 'slot') app.sfx.once('shelfReturn', tup(f.pos));
+        else { if (!slot) this.shelf.returnCan(f.can, this.shelf.binPos); this.binned++; app.sfx.once('bin', tup(f.pos)); }   // Eimer räumt auch zugehörige Platzreservierung frei
         f.mesh.removeFromParent();
         this.falling.splice(i, 1);
       }
@@ -1079,6 +1095,7 @@ export class M4Shelf extends M1Placement {
   }
 
   onSessionEnd(): void {
+    this.activeSide = null;
     for (const w of this.wallLayers.values()) w.dispose();      // Wandfarbe gilt nur für die Session
     this.wallLayers.clear();
     super.onSessionEnd();
@@ -1109,6 +1126,6 @@ export class M4Shelf extends M1Placement {
     const pt = this.poster?.painter;
     if (pt) L.setStatus('Tröpfchen', `${pt.dropletsLastFlush}/Frame · CPU ${pt.dropGenMs.toFixed(2)} ms${pt.hasGpuTimer ? ` · GPU ${pt.gpuMs.toFixed(2)} ms` : ''}`);
     const stock = this.shelf ? (this.shelf.replenish ? 'unbegrenzt' : `${palette.reduce((n, p) => n + this.shelf!.remainingStock(p.id), 0)} Dosen`) : '-';
-    L.setStatus('Vorrat', `${stock} · Eimer: ${this.binned}${this.falling.length ? ` · am Boden: ${this.falling.length}` : ''}`);
+    L.setStatus('Vorrat', `${stock} · Eimer: ${this.binned}${this.falling.length ? ` · unterwegs: ${this.falling.length}` : ''}`);
   }
 }
