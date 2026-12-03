@@ -434,7 +434,7 @@ export class SegmentPainter {
     const t0 = performance.now();
     generateDroplets({
       ax: s.ax, ay: s.ay, bx: s.bx, by: s.by, poseA: pa, poseB: pb, beta: s.beta ?? 0, reach: s.reach ?? 0, flow: s.flow,
-      soft: this.material.uniforms.uSoft.value, seed, pxPerM: this.pxPerM, masks: s.masks,
+      soft: this.material.uniforms.uSoft.value, grain: this.material.uniforms.uGrain.value, seed, pxPerM: this.pxPerM, masks: s.masks,
     }, this.droplets, this.dropBuf);
     this.dropGenAcc += performance.now() - t0;
     if (this.dropBuf.blockedMask.length) {                                      // auf Schablonen aufgefangen: dort lackieren

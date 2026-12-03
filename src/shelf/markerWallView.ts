@@ -9,42 +9,123 @@ export const INK_COLOR = '#4f7cff';       // Skizzenblau: derselbe Marker schrei
 /** Dicker Marker: 10 mm Strichbreite. */
 export const MARKER_WIDTH_M = 0.010;
 
-/** Aufschrift auf dem Marker-Etikett (rotes Rechteck, weiße Schrift). */
+/** Aufschrift auf dem Marker-Etikett (rotes Rechteck, weiße Schrift), Modellnummer und Zeile darunter. */
 export const MARKER_LABEL = 'adding';
+export const MARKER_MODEL = '800';
+export const MARKER_SUBLINE = 'permanent marker';
 
-/** Etikett: rotes Rechteck mit weißer Schrift, die entlang des Schafts läuft (Textur 64 × 224 px, Breite = Umfang). */
-function labelTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 224;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#d6161d'; g.fillRect(0, 0, 64, 224);
-  g.translate(32, 112); g.rotate(Math.PI / 2);
-  g.fillStyle = '#fff'; g.font = '700 38px "Hanken Grotesk", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(MARKER_LABEL, 0, 2);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+const SRGB = THREE.SRGBColorSpace;
+const canvas2d = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!] as const; };
+
+/**
+ * Schaft-Textur (ganzer Umfang × Länge, 640 × 800 px, Text entlang des Schafts): leicht bläulich-weißer Grund, großes rotes abgerundetes Etikett mit weißem Namen,
+ * ® und Modellnummer, dazu die blaue Zeile „permanent marker“. Vorlage: Edding-800-Foto des Nutzers (ohne Eckmarke).
+ */
+function barrelTexture(): THREE.CanvasTexture {
+  const W = 640, H = 800;
+  const [c, g] = canvas2d(W, H);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = SRGB; t.anisotropy = 8;
+  const FAMILY = '"Nunito Marker", "Arial Black", Arial, sans-serif';       // Nunito Black: runde, sehr fette Schrift, nah an der Vorlage
+  const draw = () => {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#eef2f7'; g.fillRect(0, 0, W, H);
+    const font = (px: number, wt = 900) => `${wt} ${px}px ${FAMILY}`;
+    // Etikett wie im Foto: schmal und lang (≈ 5:1), ≈ 70° des Umfangs breit, fast über die ganze Schaftlänge; die blaue Zeile steht darunter
+    const lw = 128, lx = 316, ly = 36, lh = 728, r = 30;
+    const grad = g.createLinearGradient(lx, 0, lx + lw, 0);
+    grad.addColorStop(0, '#d8341b'); grad.addColorStop(0.5, '#ee4022'); grad.addColorStop(1, '#d8341b');
+    g.fillStyle = grad; g.beginPath(); g.roundRect(lx, ly, lw, lh, r); g.fill();
+    // Name, ® und Modellnummer entlang des Schafts, von der Spitze zum Ende lesbar. Die Schrift im Foto ist deutlich breiter als normale Rundschriften:
+    // Höhe aus der Etikettbreite (Ziffern ≈ 62 % davon), die Zeile wird in der Länge auf ≈ 93 % des Etiketts gedehnt und mit feiner Kontur gefettet.
+    g.save(); g.translate(lx + lw / 2, ly + lh / 2); g.rotate(-Math.PI / 2);
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#ffffff'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.lineJoin = 'round';
+    (g as any).letterSpacing = '0px';
+    const em = Math.min(lw * 0.62 / 0.72, 120);                                                   // Nunito: Ziffernhöhe ≈ 0,72 em
+    g.font = font(em); const nameW0 = g.measureText(MARKER_LABEL).width, modelW0 = g.measureText(MARKER_MODEL).width;
+    g.font = font(em * 0.24); const regW0 = g.measureText('®').width;
+    const gap0 = em * 0.16, total0 = nameW0 + regW0 + gap0 + modelW0;
+    const xs = (lh * 0.93) / total0;                                                              // horizontal dehnen, bis die Zeile das Etikett füllt
+    g.scale(xs, 1);
+    const x0 = -total0 / 2, base = em * 0.36, bold = em * 0.035;
+    g.lineWidth = bold;
+    g.font = font(em); g.fillText(MARKER_LABEL, x0, base); g.strokeText(MARKER_LABEL, x0, base);
+    g.font = font(em * 0.24); g.fillText('®', x0 + nameW0 + 2, base - em * 0.44);
+    g.font = font(em); g.fillText(MARKER_MODEL, x0 + nameW0 + regW0 + gap0, base); g.strokeText(MARKER_MODEL, x0 + nameW0 + regW0 + gap0, base);
+    g.restore();
+    // blaue Zeile neben dem Etikett
+    g.save(); g.translate(lx + lw + 52, ly + lh / 2); g.rotate(-Math.PI / 2);
+    g.fillStyle = '#1c2a86'; g.textBaseline = 'middle'; g.textAlign = 'center'; (g as any).letterSpacing = '1px'; g.font = font(48, 800);
+    g.fillText(MARKER_SUBLINE, 0, 0);
+    g.restore();
+    t.needsUpdate = true;
+  };
+  draw();
+  if (typeof document !== 'undefined' && document.fonts) void document.fonts.load('900 100px "Nunito Marker"').then(draw).catch(() => { /* Ersatzschrift bleibt */ });
   return t;
 }
 
 /**
- * Dicker Permanentmarker mit Keilspitze: weißer Schaft, schwarze Kappe (ohne Clip), rechteckige Filzspitze in Skizzenblau (wie der Strich) und ein rotes
- * Etikett mit weißer Schrift auf zwei Seiten. Länge ca. 16,5 cm, Ø 2,3 cm. Spitze im Ursprung, Körper entlang +y.
+ * Matcaps (Kugelschattierung ohne Lichter, Szene hat keine): geben Zylindern Rundung und Glanz.
+ * 'white' glänzender heller Kunststoff, 'black' glänzend schwarz mit Lichtreflex und Randlicht, 'felt' mattes Filz.
+ */
+const matcaps = new Map<string, THREE.CanvasTexture>();
+function matcapTexture(kind: 'white' | 'black' | 'felt'): THREE.CanvasTexture {
+  const hit = matcaps.get(kind);
+  if (hit) return hit;
+  const N = 256, [c, g] = canvas2d(N, N);
+  const stops: Record<string, [number, string][]> = {
+    white: [[0, '#ffffff'], [0.35, '#f4f6f9'], [0.7, '#cfd5dd'], [1, '#7d838c']],
+    black: [[0, '#6b6e75'], [0.25, '#2c2e33'], [0.7, '#121316'], [1, '#050506']],
+    felt: [[0, '#4a4b50'], [0.5, '#2b2c30'], [1, '#101012']],
+  };
+  const grad = g.createRadialGradient(N * 0.36, N * 0.3, N * 0.02, N / 2, N / 2, N * 0.52);
+  for (const [o, col] of stops[kind]) grad.addColorStop(o, col);
+  g.fillStyle = grad; g.fillRect(0, 0, N, N);
+  if (kind === 'black') {                                                                   // Lichtreflex und Randlicht rechts, wie im Foto
+    const hl = g.createRadialGradient(N * 0.34, N * 0.28, 2, N * 0.34, N * 0.28, N * 0.2);
+    hl.addColorStop(0, 'rgba(255,255,255,0.95)'); hl.addColorStop(0.5, 'rgba(255,255,255,0.35)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hl; g.fillRect(0, 0, N, N);
+    const rim = g.createLinearGradient(N * 0.78, 0, N * 0.95, 0);
+    rim.addColorStop(0, 'rgba(120,130,150,0)'); rim.addColorStop(0.5, 'rgba(120,130,150,0.45)'); rim.addColorStop(1, 'rgba(120,130,150,0)');
+    g.fillStyle = rim; g.fillRect(0, 0, N, N);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = SRGB;
+  matcaps.set(kind, t);
+  return t;
+}
+
+/** Drehkörper um die y-Achse aus einem Profil (Radius, Höhe), unten (Spitze) beginnend. */
+const lathe = (profile: [number, number][], segs = 64) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segs);
+
+/**
+ * Dicker Permanentmarker mit Keilspitze nach dem Vorbild eines Edding 800 (Länge ca. 16,6 cm, Ø 2,7 cm, Spitzenpartie ≈ 36 % der Länge): schwarze, zweistufige Spitzenhalterung mit abgerundeten Kanten
+ * und glänzendem Lichtreflex, Keil-Filzspitze mit Fase, weißer Schaft mit großem rotem Etikett (weißer Schriftzug, ® und Modellnummer) und blauer Zusatzzeile, Schaftende
+ * mit Metallring, kein Clip. Spitze im Ursprung, Körper entlang +y. Die Schreibfarbe des Strichs ist Skizzenblau.
  */
 export function makeMarkerMesh(): THREE.Group {
   const g = new THREE.Group();
-  const mat = (c: number) => new THREE.MeshBasicMaterial({ color: c });
-  const part = (geo: THREE.BufferGeometry, color: number, y: number) => { const m = new THREE.Mesh(geo, mat(color)); m.position.y = y; g.add(m); return m; };
-  const cyl = (r0: number, r1: number, h: number) => new THREE.CylinderGeometry(r1, r0, h, 24);       // r0 unten (zur Spitze), r1 oben
-  part(new THREE.BoxGeometry(0.014, 0.012, 0.005), 0x4f7cff, 0.006);                                    // rechteckige Filzspitze (Keil)
-  part(cyl(0.0060, 0.0115, 0.030), 0xf4f4f2, 0.027);                                                    // weiße Spitzenhalterung (konisch)
-  part(cyl(0.0115, 0.0115, 0.073), 0xf4f4f2, 0.0785);                                                   // weißer Schaft
-  part(cyl(0.0124, 0.0124, 0.050), 0x1d1e20, 0.140);                                                    // schwarze Kappe
-  part(new THREE.SphereGeometry(0.0124, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0x1d1e20, 0.165);      // abgerundetes Ende
-  const label = new THREE.MeshBasicMaterial({ map: labelTexture(), side: THREE.FrontSide });
-  for (const start of [-0.7, Math.PI - 0.7]) {                                                          // zwei Etiketten, gegenüber
-    const geo = new THREE.CylinderGeometry(0.0118, 0.0118, 0.050, 16, 1, true, start, 1.4);
-    const m = new THREE.Mesh(geo, label); m.position.y = 0.083; g.add(m);
-  }
+  const mat = (kind: 'white' | 'black' | 'felt', extra: THREE.MeshMatcapMaterialParameters = {}) => new THREE.MeshMatcapMaterial({ matcap: matcapTexture(kind), ...extra });
+  const R = 0.0135;                                                           // Schaftradius (Ø 2,7 cm wie im Foto: Länge/Durchmesser ≈ 6)
+  // Keil-Filzspitze (Breite ≈ halber Durchmesser): schräg geschnittenes Profil, in der Tiefe extrudiert, mit feiner Fase
+  const nib = new THREE.Shape(), nw = 0.0086, nh = 0.0220;
+  nib.moveTo(-nw, 0.0060); nib.lineTo(nw, 0.0008); nib.lineTo(nw, nh); nib.lineTo(-nw, nh); nib.lineTo(-nw, 0.0060);
+  const nibGeo = new THREE.ExtrudeGeometry(nib, { depth: 0.0050, bevelEnabled: true, bevelSize: 0.0007, bevelThickness: 0.0007, bevelSegments: 2 });
+  nibGeo.translate(0, 0, -0.0025);
+  g.add(new THREE.Mesh(nibGeo, mat('felt')));
+  // Spitzenhalterung: Hals (≈ 70 % des Durchmessers), Absatz mit Ring, breite glänzende Partie; alle Kanten abgerundet
+  const holder: [number, number][] = [
+    [0.0001, 0.0150], [0.0072, 0.0150], [0.0090, 0.0162], [0.0095, 0.0180], [0.0095, 0.0300], [0.0108, 0.0316], [0.0122, 0.0328], [0.0136, 0.0338],
+    [0.0141, 0.0350], [0.0141, 0.0390], [0.0137, 0.0398], [0.0133, 0.0404], [0.0136, 0.0420], [0.0137, 0.0560], [0.0134, 0.0584], [0.0126, 0.0600], [0.0001, 0.0600],
+  ];
+  g.add(new THREE.Mesh(lathe(holder), mat('black', { side: THREE.DoubleSide })));
+  // weißer Schaft mit Etikett: gerader Teil als echter Zylinder (gleichmäßige Textur), Enden abgerundet
+  const bodyBottom = 0.0625, bodyTop = 0.1585;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyTop - bodyBottom, 96, 1, true), mat('white', { map: barrelTexture() }));
+  body.position.y = (bodyBottom + bodyTop) / 2; g.add(body);
+  g.add(new THREE.Mesh(lathe([[0.0001, 0.0590], [R - 0.0010, 0.0590], [R - 0.0002, 0.0600], [R, bodyBottom]], 96), mat('white')));
+  g.add(new THREE.Mesh(lathe([[R, bodyTop], [R - 0.0003, 0.1610], [R - 0.0012, 0.1625], [0.0001, 0.1625]], 96), mat('white')));
+  // Schaftende: dunkler Ring und Kappe
+  g.add(new THREE.Mesh(lathe([[0.0001, 0.1622], [R - 0.0012, 0.1622], [R - 0.0006, 0.1636], [R - 0.0006, 0.1654], [R - 0.0020, 0.1664], [0.0001, 0.1664]]), mat('black')));
   return g;
 }
 

@@ -15,15 +15,50 @@ export const CAPS: Cap[] = [
   { name: 'Fat', coneDeg: 18, flow: 9, soft: 0.8, grain: 0.8 },
 ];
 
+/**
+ * Sprühtechniken, aufsteigend nummeriert. Neue Technik = neuer Eintrag mit der nächsten Nummer (v3, v4 …), `SPRAY_LATEST` zeigt auf die neueste.
+ * Alte Techniken bleiben im Spiel wählbar (Handgelenk-Menü „Sprühtechnik“, URL ?spray=v1). Jeder Strich merkt sich seine Technik (siehe SPRAY_V2_GRAIN_OFFSET),
+ * ein Wechsel ändert also nur neue Striche, nicht das schon Gemalte oder Rückgängig/Wiederholen.
+ */
+export interface SprayTechnique { id: string; version: number; name: string; note: string }
+export const SPRAY_TECHNIQUES: readonly SprayTechnique[] = [
+  { id: 'v1', version: 1, name: 'v1 · Dichtemodell', note: 'glatter Kegel: Profil nach Rand, gleichmäßige Körnung, Sprenkel fest (Stand bis PR 40)' },
+  { id: 'v2', version: 2, name: 'v2 · Aerosol-Kegel', note: 'nah eng, deckend und fast scharf; mit Abstand breiter und feinkörniger; Sprenkel nach Abstand und Durchmischung; Mitte voller; leicht unregelmäßig (ab PR 41)' },
+];
+export const SPRAY_LATEST = SPRAY_TECHNIQUES[SPRAY_TECHNIQUES.length - 1].id;
+export const sprayTechnique = (id: string): SprayTechnique => SPRAY_TECHNIQUES.find((t) => t.id === id) ?? SPRAY_TECHNIQUES[SPRAY_TECHNIQUES.length - 1];
+/** Technik v2 steckt im Pinsel-`grain` des Strichs (das Strichprotokoll speichert Pinsel je Segment): grain ≥ 10 → v2, Sprenkelwert = grain − 10. */
+export const SPRAY_V2_GRAIN_OFFSET = 10;
+
 export interface SprayParams {
   radiusM: number; // Radius des Sprühflecks auf der Wand (senkrechter Treffer)
   flow: number;    // Deckkraft dieses Frames (0..1)
 }
 
-export function computeSpray(distM: number, cap: Cap, trigger: number, dt: number): SprayParams {
+export function computeSpray(distM: number, cap: Cap, trigger: number, dt: number, tech: string = SPRAY_LATEST): SprayParams {
   const d = Math.min(Math.max(distM, 0.02), 1.0);
   const radiusM = Math.tan((cap.coneDeg * Math.PI) / 360) * (d + APEX_BACK_M);
   const falloff = 1 / (1 + d / 0.15); // invers linear mit dem Abstand
-  const flow = Math.min(1, cap.flow * trigger * dt * falloff * 4.56);
+  if (tech === 'v1') return { radiusM, flow: Math.min(1, cap.flow * trigger * dt * falloff * 4.56) };
+  const nearBoost = 1 + 1.2 * Math.exp(-d / 0.06);                      // v2: nah deckend: bei 3 cm ×1,7, bei 12 cm ×1,2, ab 25 cm ≈ ×1
+  const flow = Math.min(1, cap.flow * trigger * dt * falloff * nearBoost * 4.1);
   return { radiusM, flow };
+}
+
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * Pinsel des Kegelsprays je Technik.
+ * v1: Pinsel der Düse unverändert.
+ * v2 (Tröpfchenmodell, nach Abstand und Durchmischung):
+ *  - Rand: nah eng und recht scharfkantig, mit Abstand breiter und weicher (nie ganz scharf)
+ *  - Sprenkel (grain, 0,6 = normal): nah ungeschüttelt deutlich stärker, weit weg schwächer als zuvor, mit Abstand schwächer
+ * @param spit Spuck-Stärke der Dose 0..1 (ungeschüttelt oder wenig Druck, siehe CanState.spray)
+ */
+export function sprayBrush(cap: { soft: number; grain: number }, distM: number, spit: number, tech: string = SPRAY_LATEST): { soft: number; grain: number } {
+  if (tech === 'v1') return { soft: cap.soft, grain: cap.grain };
+  const near = Math.exp(-distM / 0.06);
+  const soft = cap.soft * (0.5 + 0.9 * smooth(0.03, 0.30, distM));
+  const base = 0.45 + 0.6 * Math.exp(-distM / 0.18);
+  return { soft, grain: SPRAY_V2_GRAIN_OFFSET + 0.6 * base * (1 + 5 * spit * near) };
 }
