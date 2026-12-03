@@ -14,76 +14,108 @@ export const MARKER_LABEL = 'adding';
 export const MARKER_MODEL = '800';
 export const MARKER_SUBLINE = 'permanent marker';
 
+const SRGB = THREE.SRGBColorSpace;
+const canvas2d = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!] as const; };
+
 /**
- * Schaft-Textur (ganzer Umfang × Länge, 448 × 552 px, Text entlang des Schafts): weißer Grund, rotes abgerundetes Etikett mit weißem Namen und Modellnummer,
- * dazu die blaue Zeile „permanent marker“ daneben. Vorlage: Edding-800-Foto des Nutzers (ohne Eckmarke).
+ * Schaft-Textur (ganzer Umfang × Länge, 640 × 800 px, Text entlang des Schafts): leicht bläulich-weißer Grund, großes rotes abgerundetes Etikett mit weißem Namen,
+ * ® und Modellnummer, dazu die blaue Zeile „permanent marker“. Vorlage: Edding-800-Foto des Nutzers (ohne Eckmarke).
  */
 function barrelTexture(): THREE.CanvasTexture {
-  const W = 448, H = 552;
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#f1f3f6'; g.fillRect(0, 0, W, H);
-  const font = (px: number, wt = 800) => `${wt} ${px}px "Hanken Grotesk", Arial, sans-serif`;
-  // rotes Etikett, abgerundet
-  const lx = 70, ly = 70, lw = 176, lh = 440, r = 30;
-  g.fillStyle = '#e63a1f';
-  g.beginPath(); g.roundRect(lx, ly, lw, lh, r); g.fill();
-  // Text läuft entlang des Schafts (nach oben lesbar von der Spitze zum Ende)
-  g.save(); g.translate(lx + lw / 2, ly + lh / 2); g.rotate(Math.PI / 2);
-  g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'left';
-  g.font = font(82); const nameW = g.measureText(MARKER_LABEL).width;
-  g.font = font(82); const modelW = g.measureText(MARKER_MODEL).width;
-  const gap = 22, total = nameW + gap + modelW, x0 = -total / 2;
-  g.font = font(82); g.fillText(MARKER_LABEL, x0, 5);
-  g.font = font(82); g.fillText(MARKER_MODEL, x0 + nameW + gap, 5);
+  const W = 640, H = 800;
+  const [c, g] = canvas2d(W, H);
+  g.fillStyle = '#eef2f7'; g.fillRect(0, 0, W, H);
+  const font = (px: number, wt = 900) => `${wt} ${px}px "Hanken Grotesk", "Arial Black", Arial, sans-serif`;
+  // Etikett ≈ 100° des Umfangs breit, fast über die ganze Schaftlänge; daneben die blaue Zeile
+  const lw = 190, lx = 330, ly = 40, lh = 720, r = 38;
+  const grad = g.createLinearGradient(lx, 0, lx + lw, 0);
+  grad.addColorStop(0, '#d8341b'); grad.addColorStop(0.5, '#ee4022'); grad.addColorStop(1, '#d8341b');
+  g.fillStyle = grad; g.beginPath(); g.roundRect(lx, ly, lw, lh, r); g.fill();
+  // Name, ® und Modellnummer entlang des Schafts, von der Spitze zum Ende lesbar; Schrift so groß, dass sie das Etikett füllt
+  g.save(); g.translate(lx + lw / 2, ly + lh / 2); g.rotate(-Math.PI / 2);
+  g.fillStyle = '#ffffff'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  (g as any).letterSpacing = '-3px';
+  g.font = font(100); const nameW0 = g.measureText(MARKER_LABEL).width, modelW0 = g.measureText(MARKER_MODEL).width;
+  g.font = font(24, 700); const regW0 = g.measureText('®').width;
+  const gap0 = 18, total0 = nameW0 + regW0 + gap0 + modelW0;
+  const k = Math.min(1.45, (lh * 0.9) / total0);                                      // Schriftgröße so, dass die Zeile ≈ 90 % des Etiketts füllt (Höhe ≤ 70 % der Breite)
+  const px = Math.min(100 * k, lw * 0.72), sc = px / 100;
+  const nameW = nameW0 * sc, regW = regW0 * sc, modelW = modelW0 * sc, gap = gap0 * sc, total = nameW + regW + gap + modelW, x0 = -total / 2;
+  g.font = font(px); g.fillText(MARKER_LABEL, x0, px * 0.05);
+  g.font = font(px * 0.24, 700); g.fillText('®', x0 + nameW + 2, -px * 0.36);
+  g.font = font(px); g.fillText(MARKER_MODEL, x0 + nameW + regW + gap, px * 0.05);
   g.restore();
-  // blaue Zeile daneben
-  g.save(); g.translate(lx + lw + 52, ly + lh / 2); g.rotate(Math.PI / 2);
-  g.fillStyle = '#1b2a86'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.font = font(40, 700);
+  // blaue Zeile neben dem Etikett
+  g.save(); g.translate(lx + lw + 52, ly + lh / 2); g.rotate(-Math.PI / 2);
+  g.fillStyle = '#1c2a86'; g.textBaseline = 'middle'; g.textAlign = 'center'; (g as any).letterSpacing = '1px'; g.font = font(50, 700);
   g.fillText(MARKER_SUBLINE, 0, 0);
   g.restore();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = SRGB; t.anisotropy = 8;
   return t;
 }
 
-/** Matcap (Kugelschattierung ohne Lichter): helle Stelle oben links, zum Rand dunkler. Gibt Zylindern Rundung, auch in der sonst unbeleuchteten Szene. */
-let matcap: THREE.CanvasTexture | null = null;
-function matcapTexture(): THREE.CanvasTexture {
-  if (matcap) return matcap;
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(46, 40, 4, 64, 64, 66);
-  grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.30, '#f2f2f2'); grad.addColorStop(0.65, '#bdbdbd'); grad.addColorStop(1, '#585858');
-  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-  matcap = new THREE.CanvasTexture(c); matcap.colorSpace = THREE.SRGBColorSpace;
-  return matcap;
+/**
+ * Matcaps (Kugelschattierung ohne Lichter, Szene hat keine): geben Zylindern Rundung und Glanz.
+ * 'white' glänzender heller Kunststoff, 'black' glänzend schwarz mit Lichtreflex und Randlicht, 'felt' mattes Filz.
+ */
+const matcaps = new Map<string, THREE.CanvasTexture>();
+function matcapTexture(kind: 'white' | 'black' | 'felt'): THREE.CanvasTexture {
+  const hit = matcaps.get(kind);
+  if (hit) return hit;
+  const N = 256, [c, g] = canvas2d(N, N);
+  const stops: Record<string, [number, string][]> = {
+    white: [[0, '#ffffff'], [0.35, '#f4f6f9'], [0.7, '#cfd5dd'], [1, '#7d838c']],
+    black: [[0, '#6b6e75'], [0.25, '#2c2e33'], [0.7, '#121316'], [1, '#050506']],
+    felt: [[0, '#4a4b50'], [0.5, '#2b2c30'], [1, '#101012']],
+  };
+  const grad = g.createRadialGradient(N * 0.36, N * 0.3, N * 0.02, N / 2, N / 2, N * 0.52);
+  for (const [o, col] of stops[kind]) grad.addColorStop(o, col);
+  g.fillStyle = grad; g.fillRect(0, 0, N, N);
+  if (kind === 'black') {                                                                   // Lichtreflex und Randlicht rechts, wie im Foto
+    const hl = g.createRadialGradient(N * 0.34, N * 0.28, 2, N * 0.34, N * 0.28, N * 0.2);
+    hl.addColorStop(0, 'rgba(255,255,255,0.95)'); hl.addColorStop(0.5, 'rgba(255,255,255,0.35)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hl; g.fillRect(0, 0, N, N);
+    const rim = g.createLinearGradient(N * 0.78, 0, N * 0.95, 0);
+    rim.addColorStop(0, 'rgba(120,130,150,0)'); rim.addColorStop(0.5, 'rgba(120,130,150,0.45)'); rim.addColorStop(1, 'rgba(120,130,150,0)');
+    g.fillStyle = rim; g.fillRect(0, 0, N, N);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = SRGB;
+  matcaps.set(kind, t);
+  return t;
 }
 
+/** Drehkörper um die y-Achse aus einem Profil (Radius, Höhe), unten (Spitze) beginnend. */
+const lathe = (profile: [number, number][], segs = 64) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segs);
+
 /**
- * Dicker Permanentmarker mit Keilspitze nach dem Vorbild eines Edding 800 (Länge ca. 15,5 cm, Ø 2,3 cm): schwarze, zweistufige Spitzenhalterung mit Keil-Filzspitze,
- * weißer Schaft mit rotem Etikett (weißer Schriftzug und Modellnummer) und blauer Zusatzzeile, dunkles Schaftende, kein Clip.
- * Spitze im Ursprung, Körper entlang +y. Die Schreibfarbe des Strichs ist Skizzenblau.
+ * Dicker Permanentmarker mit Keilspitze nach dem Vorbild eines Edding 800 (Länge ca. 16,6 cm, Ø 2,7 cm, Spitzenpartie ≈ 36 % der Länge): schwarze, zweistufige Spitzenhalterung mit abgerundeten Kanten
+ * und glänzendem Lichtreflex, Keil-Filzspitze mit Fase, weißer Schaft mit großem rotem Etikett (weißer Schriftzug, ® und Modellnummer) und blauer Zusatzzeile, Schaftende
+ * mit Metallring, kein Clip. Spitze im Ursprung, Körper entlang +y. Die Schreibfarbe des Strichs ist Skizzenblau.
  */
 export function makeMarkerMesh(): THREE.Group {
   const g = new THREE.Group();
-  const mat = (c: number) => new THREE.MeshMatcapMaterial({ color: c, matcap: matcapTexture() });
-  const part = (geo: THREE.BufferGeometry, color: number, y: number) => { const m = new THREE.Mesh(geo, mat(color)); m.position.y = y; g.add(m); return m; };
-  const cyl = (r: number, h: number) => new THREE.CylinderGeometry(r, r, h, 40);
-  // Keil-Filzspitze: Profil mit schräg geschnittenem Ende, in der Tiefe extrudiert
-  const nib = new THREE.Shape();
-  nib.moveTo(-0.0095, 0.0048); nib.lineTo(0.0095, 0); nib.lineTo(0.0095, 0.018); nib.lineTo(-0.0095, 0.018); nib.lineTo(-0.0095, 0.0048);
-  const nibGeo = new THREE.ExtrudeGeometry(nib, { depth: 0.0062, bevelEnabled: false });
-  nibGeo.translate(0, 0, -0.0031);
-  g.add(new THREE.Mesh(nibGeo, mat(0x303136)));
-  part(cyl(0.0088, 0.020), 0x2a2b30, 0.026);                         // schmale Halterung der Spitze
-  part(cyl(0.0126, 0.004), 0x55565c, 0.038);                         // heller Ring an der Stufe
-  part(cyl(0.0124, 0.026), 0x2a2b30, 0.053);                         // breite, glänzende schwarze Partie
-  const white = mat(0xf1f3f6);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0116, 0.0116, 0.092, 48), [new THREE.MeshMatcapMaterial({ map: barrelTexture(), matcap: matcapTexture() }), white, white]);
-  barrel.position.y = 0.112; g.add(barrel);                           // weißer Schaft mit Etikett
-  part(cyl(0.0117, 0.006), 0x55565c, 0.1615);                        // dunkles Schaftende
+  const mat = (kind: 'white' | 'black' | 'felt', extra: THREE.MeshMatcapMaterialParameters = {}) => new THREE.MeshMatcapMaterial({ matcap: matcapTexture(kind), ...extra });
+  const R = 0.0135;                                                           // Schaftradius (Ø 2,7 cm wie im Foto: Länge/Durchmesser ≈ 6)
+  // Keil-Filzspitze (Breite ≈ halber Durchmesser): schräg geschnittenes Profil, in der Tiefe extrudiert, mit feiner Fase
+  const nib = new THREE.Shape(), nw = 0.0086, nh = 0.0220;
+  nib.moveTo(-nw, 0.0060); nib.lineTo(nw, 0.0008); nib.lineTo(nw, nh); nib.lineTo(-nw, nh); nib.lineTo(-nw, 0.0060);
+  const nibGeo = new THREE.ExtrudeGeometry(nib, { depth: 0.0050, bevelEnabled: true, bevelSize: 0.0007, bevelThickness: 0.0007, bevelSegments: 2 });
+  nibGeo.translate(0, 0, -0.0025);
+  g.add(new THREE.Mesh(nibGeo, mat('felt')));
+  // Spitzenhalterung: Hals (≈ 70 % des Durchmessers), Absatz mit Ring, breite glänzende Partie; alle Kanten abgerundet
+  const holder: [number, number][] = [
+    [0.0001, 0.0150], [0.0072, 0.0150], [0.0090, 0.0162], [0.0095, 0.0180], [0.0095, 0.0300], [0.0108, 0.0316], [0.0122, 0.0328], [0.0136, 0.0338],
+    [0.0141, 0.0350], [0.0141, 0.0390], [0.0137, 0.0398], [0.0133, 0.0404], [0.0136, 0.0420], [0.0137, 0.0560], [0.0134, 0.0584], [0.0126, 0.0600], [0.0001, 0.0600],
+  ];
+  g.add(new THREE.Mesh(lathe(holder), mat('black', { side: THREE.DoubleSide })));
+  // weißer Schaft mit Etikett: gerader Teil als echter Zylinder (gleichmäßige Textur), Enden abgerundet
+  const bodyBottom = 0.0625, bodyTop = 0.1585;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyTop - bodyBottom, 96, 1, true), mat('white', { map: barrelTexture() }));
+  body.position.y = (bodyBottom + bodyTop) / 2; g.add(body);
+  g.add(new THREE.Mesh(lathe([[0.0001, 0.0590], [R - 0.0010, 0.0590], [R - 0.0002, 0.0600], [R, bodyBottom]], 96), mat('white')));
+  g.add(new THREE.Mesh(lathe([[R, bodyTop], [R - 0.0003, 0.1610], [R - 0.0012, 0.1625], [0.0001, 0.1625]], 96), mat('white')));
+  // Schaftende: dunkler Ring und Kappe
+  g.add(new THREE.Mesh(lathe([[0.0001, 0.1622], [R - 0.0012, 0.1622], [R - 0.0006, 0.1636], [R - 0.0006, 0.1654], [R - 0.0020, 0.1664], [0.0001, 0.1664]]), mat('black')));
   return g;
 }
 
