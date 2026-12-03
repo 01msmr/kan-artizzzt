@@ -1,4 +1,4 @@
-import{aR as p,aS as m,aT as u,aU as y}from"./index-BS-C7iE_.js";const g=`
+import{b0 as p,b1 as m,b2 as u,b3 as y}from"./index-CF8YX73a.js";const g=`
 #gallery h2 { margin: 0 0 4px; }
 #gallery .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 14px; max-width: 1100px; }
 #gallery .card { background: #1c232b; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
