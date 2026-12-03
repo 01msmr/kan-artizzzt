@@ -18,4 +18,21 @@ describe('computeSpray (Spike-Modell)', () => {
     expect(r.flow).toBeGreaterThanOrEqual(0); expect(r.flow).toBeLessThanOrEqual(1);
     expect(computeSpray(10, standard, 1, 1 / 72).radiusM).toBeCloseTo(computeSpray(1, standard, 1, 1 / 72).radiusM);
   });
+
+  it('Sprühtechniken: aufsteigend nummeriert, v1 = altes Verhalten, v2 = neu, Standard = neueste', async () => {
+    const m = await import('./spray');
+    expect(m.SPRAY_TECHNIQUES.map((t) => t.id)).toEqual(['v1', 'v2']);
+    expect(m.SPRAY_TECHNIQUES.map((t) => t.version)).toEqual([1, 2]);
+    expect(m.SPRAY_LATEST).toBe('v2');
+    expect(m.sprayTechnique('gibtsnicht').id).toBe('v2');
+    const cap = { soft: 0.6, grain: 0.6 };
+    expect(m.sprayBrush(cap, 0.1, 0.5, 'v1')).toEqual({ soft: 0.6, grain: 0.6 });          // v1: Pinsel unverändert
+    const near = m.sprayBrush(cap, 0.03, 1), far = m.sprayBrush(cap, 0.4, 1), farShaken = m.sprayBrush(cap, 0.4, 0);
+    expect(near.grain).toBeGreaterThanOrEqual(m.SPRAY_V2_GRAIN_OFFSET);                    // v2 im grain markiert
+    expect(near.grain - 10).toBeGreaterThan((far.grain - 10) * 3);                          // nah ungeschüttelt: deutlich mehr Sprenkel
+    expect(far.grain - 10).toBeLessThan(0.6 * 1.2);                                         // weit weg schwächer
+    expect(farShaken.grain - 10).toBeLessThan(0.5);
+    expect(near.soft).toBeLessThan(far.soft);                                                // nah schärfer, weit weg weicher
+    expect(m.computeSpray(0.03, { ...CAPS[1] }, 1, 1 / 72, 'v2').flow).toBeGreaterThan(m.computeSpray(0.03, { ...CAPS[1] }, 1, 1 / 72, 'v1').flow);   // v2: nah deckender
+  });
 });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import type { App } from '../common/app';
 import { APEX_BACK_M, coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
-import { computeSpray, sprayBrush } from '../common/spray';
+import { computeSpray, SPRAY_LATEST, SPRAY_TECHNIQUES, sprayBrush, sprayTechnique } from '../common/spray';
 import { CanState, CAPS, capById } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
 import { ShakeDetector } from '../core/shaking';
@@ -123,6 +123,8 @@ export class M4Shelf extends M1Placement {
   heldCap: Record<Side, HeldCap | null> = { left: null, right: null };
   binned = 0;
   consumptionIdx = 0;
+  /** Sprühtechnik (siehe common/spray.ts): v1 altes Dichtemodell, v2 Aerosol-Kegel, weitere zählen hoch. Standard: die neueste, URL ?spray=v1. */
+  sprayTech: string = sprayTechnique(new URLSearchParams(location.search).get('spray') ?? SPRAY_LATEST).id;
   scarcity = false;
 
   markerWall: MarkerWall | null = null;
@@ -668,11 +670,21 @@ export class M4Shelf extends M1Placement {
     setStencilShadow(sh, dz * 0.35, 0.4 / (1 + dz * 6));
   }
 
+  /** Sprühtechnik wechseln (v1, v2, …); gilt für neue Striche. */
+  private stepSprayTech(app: App, dir: number): void {
+    const n = SPRAY_TECHNIQUES.length, i = SPRAY_TECHNIQUES.findIndex((t) => t.id === this.sprayTech);
+    this.sprayTech = SPRAY_TECHNIQUES[((i + dir) % n + n) % n].id;
+    const t = sprayTechnique(this.sprayTech);
+    app.log.log(`Sprühtechnik: ${t.name}: ${t.note}`);
+  }
+
   menu(app: App): MenuItem[] {
     const poster = this.poster;
     return [
       ...super.menu(app),
       { id: 'consumption', kind: 'cycle', label: 'Verbrauch', value: CONSUMPTION[this.consumptionIdx].name, onPress: () => { this.consumptionIdx = (this.consumptionIdx + 1) % CONSUMPTION.length; } },
+      { id: 'spraytech', kind: 'stepper', label: 'Sprühtechnik', value: sprayTechnique(this.sprayTech).name,
+        onMinus: () => this.stepSprayTech(app, -1), onPlus: () => this.stepSprayTech(app, 1) },
       { id: 'stencil', kind: 'cycle', label: 'Schablone', value: stencilAt(this.stencilIdx)?.name ?? 'keine (Marker)', onPress: () => this.cycleStencil(app, 1) },
       { id: 'unpin', kind: 'button', label: 'Schablonen abnehmen', enabled: this.pinned.length > 0, onPress: () => this.clearPinned(app) },
       { id: 'ctrl', kind: 'toggle', label: 'Controller anzeigen (Test)', value: this.showController, onPress: () => { this.showController = !this.showController; } },
@@ -1090,7 +1102,7 @@ export class M4Shelf extends M1Placement {
 
     const cap = capById(held.can.capId);
     const dist = xrNow ? eh.t : DESKTOP_DIST;
-    const sp = computeSpray(dist, cap, trig, dt);
+    const sp = computeSpray(dist, cap, trig, dt, this.sprayTech);
     let factor = tick.flow / Math.max(trig, 1e-3);            // Druck und Durchmischung der Dose
     // Spucken (ungeschüttelt oder wenig Druck): Aussetzer und Spritzer im Strich
     if (tick.sputter > 0.05) {
@@ -1113,7 +1125,7 @@ export class M4Shelf extends M1Placement {
       const pose = xrNow ? poseFromRay(o, d, poster.rect, ppm, APEX_BACK_M) : { ax: 0, ay: 0, h: (DESKTOP_DIST + APEX_BACK_M) * ppm };
       return pose ? coneSpec(pose, cap.coneDeg, ppm) : undefined;
     };
-    const color = colorHex(held.can.colorId), brush = cap.rollSensitive ? { soft: cap.soft, grain: cap.grain } : sprayBrush(cap, dist, tick.sputter);
+    const color = colorHex(held.can.colorId), brush = cap.rollSensitive ? { soft: cap.soft, grain: cap.grain } : sprayBrush(cap, dist, tick.sputter, this.sprayTech);
     const dwellFrames = xrNow ? 0 : DESKTOP_DWELL_FRAMES;
 
     const masks = this.stencilMasks(app, side);
@@ -1176,6 +1188,7 @@ export class M4Shelf extends M1Placement {
     L.setStatus('Linke Dose', this.describe(this.held.left));
     L.setStatus('Rechte Dose', this.describe(this.held.right));
     L.setStatus('Verbrauch', CONSUMPTION[this.consumptionIdx].name);
+    L.setStatus('Sprühtechnik', sprayTechnique(this.sprayTech).name);
     L.setStatus('Frame', `${app.perf.ms.toFixed(1)} ms (${app.perf.fps.toFixed(0)} fps) · Update ${app.perf.updateMs.toFixed(1)} · Render-JS ${app.perf.renderMs.toFixed(1)} ms`);
     if (this.poster) {
       const m = this.poster.paint.memory(), mb = (b: number) => (b / 1048576).toFixed(1);

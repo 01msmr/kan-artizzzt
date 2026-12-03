@@ -14,6 +14,7 @@
  */
 
 import { maskBlocks, maskLocal, type StencilMask } from '../core/stencils';
+import { SPRAY_V2_GRAIN_OFFSET } from './spray';
 
 export interface DropletConfig {
   /** Median des Tröpfchenradius (mm) der feinen Hauptmenge und Streuung (σ der Log-Normalverteilung). */
@@ -122,6 +123,8 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
   const masks = s.masks && s.masks.length ? s.masks : null;
   const stats: DropletStats = { count: 0, area: 0, expectedArea: 0 };
   if (!(flow > 0) || !(beta > 0)) return stats;
+  const v2 = (s.grain ?? 0) >= SPRAY_V2_GRAIN_OFFSET - 0.5;          // Technik v2 (siehe spray.ts) oder v1 (altes Dichtemodell, kein Rauschen, kein Mitten-Schwerpunkt)
+  const cBoost = v2 ? CENTER_BOOST : 0;
 
   // Profil-Tabelle (Gewicht je Winkelstufe: Profil · sinθ) und Raumwinkel
   const cdf = new Float64Array(TABLE + 1);
@@ -129,7 +132,7 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
   let omega = 0;
   for (let i = 0; i < TABLE; i++) {
     const th = (i + 0.5) * dth;
-    const w = profile(th, beta, soft) * Math.sin(th) * dth * (1 + CENTER_BOOST * (1 - (i + 0.5) / TABLE)) / (1 + CENTER_BOOST);   // Mitte voller, Rand dünner (Achse bleibt = Deckung ρ)
+    const w = profile(th, beta, soft) * Math.sin(th) * dth * (1 + cBoost * (1 - (i + 0.5) / TABLE)) / (1 + cBoost);   // Mitte voller, Rand dünner (Achse bleibt = Deckung ρ)
     omega += w; cdf[i + 1] = omega;
   }
   omega *= 2 * Math.PI;
@@ -152,10 +155,11 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const m = Math.sqrt(-2 * Math.log(u)); spare = m * Math.sin(2 * Math.PI * v); return m * Math.cos(2 * Math.PI * v);
   }; })();
 
-  const coarseShare = Math.min(0.45, cfg.coarseShare * Math.max(0.05, (s.grain ?? 0.6) / 0.6));       // Sprenkel: stärker bei kleinem Abstand und ungeschüttelt (spray.ts)
+  const speckle = v2 ? (s.grain as number) - SPRAY_V2_GRAIN_OFFSET : 0.6;
+  const coarseShare = v2 ? Math.min(0.45, cfg.coarseShare * Math.max(0.05, speckle / 0.6)) : cfg.coarseShare;       // Sprenkel: stärker bei kleinem Abstand und ungeschüttelt (spray.ts)
   const distM = hMid / s.pxPerM;
-  const medScale = 1.2 - 0.5 * Math.min(1, Math.max(0, (distM - 0.04) / 0.31));                          // nah etwas gröbere, weiter weg feinere Partikel (kaum einzeln sichtbar)
-  const comp = 1 / (E_NOISE * E_LOBE);                                                                  // Ausgleich für die Ausdünnung unten
+  const medScale = v2 ? 1.2 - 0.5 * Math.min(1, Math.max(0, (distM - 0.04) / 0.31)) : 1;                          // nah etwas gröbere, weiter weg feinere Partikel (kaum einzeln sichtbar)
+  const comp = v2 ? 1 / (E_NOISE * E_LOBE) : 1;                                                                  // Ausgleich für die Ausdünnung unten
   const fineArea = total * comp * (1 - coarseShare), coarseArea = total * comp * coarseShare;
   const medPx = cfg.medianMm * medScale * mmPx;
   const meanFine = Math.PI * medPx * medPx * Math.exp(2 * cfg.sigma * cfg.sigma);     // E[π r²] der Log-Normalverteilung
@@ -199,10 +203,10 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const wx = nx + dx * sdist, wy = ny + dy * sdist;
     if (Math.hypot(wx - hx, wy - hy) > reach) return;               // außerhalb der Reichweite (Begrenzung der Spur)
     // leicht unregelmäßiger Kegel: ortsfestes Rauschen und flache Keulen im Azimut (langsam wechselnd mit der Lage der Düse)
-    if (rng() > 1 - NOISE_A * (1 - valueNoise(wx, wy, 4 * mmPx, 10 * mmPx))) return;
-    const ph1 = ihash(Math.round(hx / (24 * mmPx)), Math.round(hy / (24 * mmPx))) * 6.2832;
+    if (v2 && rng() > 1 - NOISE_A * (1 - valueNoise(wx, wy, 4 * mmPx, 10 * mmPx))) return;
+    const ph1 = !v2 ? 0 : ihash(Math.round(hx / (24 * mmPx)), Math.round(hy / (24 * mmPx))) * 6.2832;
     const lobe = 0.5 * Math.sin(2 * psi + ph1) + 0.3 * Math.sin(3 * psi + 1.7 * ph1) + 0.2 * Math.sin(5 * psi + 2.3 * ph1);
-    if (rng() > (1 + LOBE_A * lobe) / (1 + LOBE_A)) return;
+    if (v2 && rng() > (1 + LOBE_A * lobe) / (1 + LOBE_A)) return;
     let scatterPx = 0;                                              // Streuung dieses Tröpfchens (nur an der Kante einer Schablone, siehe SCATTER)
     if (masks) {                                                    // Strahl ↔ Schablonenebene (Höhe zs über der Wand)
       for (const m of masks) {
