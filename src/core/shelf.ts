@@ -60,7 +60,7 @@ export class WallShelf {
       this.reserve.set(colorId, this.replenish ? Infinity : Math.max(0, (opts.stockPerColor ?? 2) - 1));
     });
     CAPS.forEach((c, i) => this.capSlots.push({
-      id: `cap-${c.id}`, capId: c.id, pos: [(i - (CAPS.length - 1) / 2) * dx, 0.06, 0.04],
+      id: `cap-${c.id}`, capId: c.id, pos: [(i - (CAPS.length - 1) / 2) * dx, 0.06, 0.082],   // vorn am Rand des Bretts
     }));
   }
 

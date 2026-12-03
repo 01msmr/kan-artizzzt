@@ -234,8 +234,10 @@ export class ShelfView {
     for (const cs of shelf.capSlots) {
       const def = CAPS.find((c) => c.id === cs.capId)!;
       const m = makeCapMesh(def.hex);
-      m.position.set(cs.pos[0] + (Math.random() - 0.5) * 0.03, cs.pos[1], cs.pos[2] + (Math.random() - 0.5) * 0.02);
-      m.rotation.y = (Math.random() - 0.5) * 1.2;
+      // liegend am vorderen Rand des Bretts, Öffnung zum Nutzer (+z): die Dose wird von vorn aufgedrückt
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(cs.pos[0] + (Math.random() - 0.5) * 0.012, cs.pos[1] + 0.005, cs.pos[2] + (Math.random() - 0.5) * 0.006);
+      m.rotation.z = (Math.random() - 0.5) * 0.8;
       this.caps.set(cs.id, m);
       this.group.add(m);
     }

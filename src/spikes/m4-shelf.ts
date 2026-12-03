@@ -10,7 +10,7 @@ import { WallShelf, type CanSlot } from '../core/shelf';
 import { distance, type Vec3 } from '../core/vec';
 import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
-import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, makeCapMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
+import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
 import { arcAzimuthClear, ARC_AZIMUTH_DEG, arcFrame } from '../walls/boundsWalls';
 import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
@@ -43,7 +43,6 @@ const DESKTOP_DIST = 0.15;
 const DESKTOP_DWELL_FRAMES = 3;
 const GRAB_RADIUS_XR = 0.1;
 const GRAB_RADIUS_DESKTOP = 0.08;
-const GRAB_RADIUS_CAP = 0.06;
 const ATTACH_DIST = 0.035;     // Kopf näher als 3,5 cm an der Düse: aufstecken
 const ATTACH_DIST_XR = 0.07;   // XR: Kopf (Spitze des Zielstrahls) näher als 7 cm an der Düsenöffnung
 const CAP_REACH_XR = 0.15;     // XR: der Kopf hängt 15 cm vor dem Controller
@@ -164,6 +163,8 @@ export class M4Shelf extends M1Placement {
   private hover: Record<Side, string | null> = { left: null, right: null };
   private capHover: Record<Side, string | null> = { left: null, right: null };
   private quickLatch: Record<Side, boolean> = { left: false, right: false };
+  /** Düse, die zuletzt aufgedrückt wurde: erst wieder, wenn die Dose sich von der Düse entfernt hat. */
+  private capLatch: Record<Side, string | null> = { left: null, right: null };
   private lastReport2 = 0;
   private sceneRef!: THREE.Scene;
   /** Farbnebel neben dem Poster: je Poster eine Wandschicht, bleibt nach dem Abnehmen stehen (bis zum Ende der Session). */
@@ -836,15 +837,6 @@ export class M4Shelf extends M1Placement {
     return best;
   }
 
-  private nearestCapSlot(pt: Vec3, radius: number) {
-    let best = null as WallShelf['capSlots'][number] | null, bd = radius;
-    for (const cs of this.shelf!.capSlots) {
-      const d = distance(pt, this.view!.toWorld(cs.pos));
-      if (d <= bd) { best = cs; bd = d; }
-    }
-    return best;
-  }
-
   /** Eine Hand trägt einen Kopf: folgt der Hand, steckt sich an die Düse der Dose in der anderen Hand. */
   private handleCap(app: App, side: Side, dt: number, hc: HeldCap): void {
     const h = this.hand(app, side);
@@ -874,6 +866,38 @@ export class M4Shelf extends M1Placement {
       return;
     }
     if (released) { hc.mesh.removeFromParent(); this.heldCap[side] = null; } // woanders losgelassen: zurück aufs Tablett
+  }
+
+  /**
+   * Düse wechseln: Die Düsen liegen vorn am Regalboden, Öffnung zu dir. Die Dose mit dem Kopf voran von vorn gegen eine Düse drücken (Kopf zeigt ins Regal):
+   * ein Leuchten und stärker werdendes Vibrieren zeigen die Düse, beim Eindrücken rastet sie hörbar auf der Dose ein.
+   */
+  private capPressStep(app: App, side: Side, held: Held): void {
+    const view = this.view, shelf = this.shelf;
+    if (!view || !shelf) return;
+    const n = new THREE.Vector3(...view.frame.normal);                                  // zeigt aus dem Regal zum Nutzer
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(held.mesh.quaternion);
+    const valve = held.pos.clone().addScaledVector(up, CAN_TOP);                       // Oberkante des Sprühkopfs
+    const aligned = up.dot(n) < -0.7;                                                   // Kopf der Dose zeigt ins Regal
+    let best: WallShelf['capSlots'][number] | null = null, bestLat = Infinity, bestOut = 0;
+    for (const cs of shelf.capSlots) {
+      const open = new THREE.Vector3(...view.toWorld([cs.pos[0], cs.pos[1] + 0.005, cs.pos[2] + 0.010]));   // Öffnung der Düse
+      const rel = valve.clone().sub(open), out = rel.dot(n), lat = rel.clone().addScaledVector(n, -out).length();
+      if (lat < bestLat) { best = cs; bestLat = lat; bestOut = out; }
+    }
+    if (!best || !aligned || bestLat > 0.035 || bestOut > 0.09 || bestOut < -0.05) { this.capHover[side] = null; if (bestOut > 0.1 || bestLat > 0.08) this.capLatch[side] = null; return; }
+    this.capHover[side] = best.id;
+    const depth = Math.max(0, Math.min(1, (0.06 - bestOut) / 0.06));                    // 0 = noch weit, 1 = eingedrückt
+    app.input.pulse(this.hand(app, side), 0.05 + 0.3 * depth, 20);                      // wird stärker, je tiefer
+    if (bestOut <= 0.004 && bestLat <= 0.022 && this.capLatch[side] !== best.id) {
+      this.capLatch[side] = best.id;
+      if (held.can.capId !== best.capId) {
+        this.attachCap(app, held, best.capId);
+        app.sfx.once('capClick', tup(valve));
+        app.input.pulse(this.hand(app, side), 0.7, 50);
+        app.log.log(`Düse aufgedrückt: ${capById(best.capId).name}`);
+      }
+    }
   }
 
   private attachCap(_app: App, held: Held, capId: string): void {
@@ -916,19 +940,8 @@ export class M4Shelf extends M1Placement {
         return;
       }
       const cand = pt ? this.nearestSlot(pt, xr ? GRAB_RADIUS_XR : GRAB_RADIUS_DESKTOP) : null;
-      const capCand = xr && pt && !cand ? this.nearestCapSlot(pt, GRAB_RADIUS_CAP) : null;
       this.hover[side] = cand?.id ?? null;
-      this.capHover[side] = capCand?.id ?? null;
-      if (capCand && h.pressed('squeeze')) {
-        const def = capById(capCand.capId);
-        const mesh = makeCapMesh(def.hex);
-        this.sceneRef.add(mesh);
-        this.heldCap[side] = { capId: def.id, mesh, pos: new THREE.Vector3(h.gripPos.x, h.gripPos.y, h.gripPos.z), dwell: 0 };
-        this.capHover[side] = null;
-        app.input.pulse(h, 0.4, 40);
-        app.sfx.once('tick', tup(h.gripPos));
-        return;
-      }
+      this.capHover[side] = null;
       if (cand && h.pressed('squeeze')) {
         const can = this.shelf!.takeCan(cand.id);
         if (can) {
@@ -979,6 +992,9 @@ export class M4Shelf extends M1Placement {
     if (dt > 0) held.vel.copy(held.pos).sub(prev).divideScalar(dt);
     held.can.rest(dt);
     held.mesh.setFill(held.can.fraction);
+
+    // --- Düsen von vorn aufdrücken (Düsen liegen vorn am Regalboden) ---
+    if (xr) this.capPressStep(app, side, held);
 
     // --- Loslassen: Die Dose bleibt in der Hand, auch ohne gedrückten Grip. Erneutes Drücken des Grips legt sie ab (Regal, Eimer, sonst fällt sie). ---
     if (!justGrabbed && h.pressed('squeeze')) { this.release(app, side, pt); return; }

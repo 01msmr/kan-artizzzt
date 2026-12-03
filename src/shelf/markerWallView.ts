@@ -24,33 +24,43 @@ const canvas2d = (w: number, h: number) => { const c = document.createElement('c
 function barrelTexture(): THREE.CanvasTexture {
   const W = 640, H = 800;
   const [c, g] = canvas2d(W, H);
-  g.fillStyle = '#eef2f7'; g.fillRect(0, 0, W, H);
-  const font = (px: number, wt = 900) => `${wt} ${px}px "Hanken Grotesk", "Arial Black", Arial, sans-serif`;
-  // Etikett ≈ 100° des Umfangs breit, fast über die ganze Schaftlänge; daneben die blaue Zeile
-  const lw = 190, lx = 330, ly = 40, lh = 720, r = 38;
-  const grad = g.createLinearGradient(lx, 0, lx + lw, 0);
-  grad.addColorStop(0, '#d8341b'); grad.addColorStop(0.5, '#ee4022'); grad.addColorStop(1, '#d8341b');
-  g.fillStyle = grad; g.beginPath(); g.roundRect(lx, ly, lw, lh, r); g.fill();
-  // Name, ® und Modellnummer entlang des Schafts, von der Spitze zum Ende lesbar; Schrift so groß, dass sie das Etikett füllt
-  g.save(); g.translate(lx + lw / 2, ly + lh / 2); g.rotate(-Math.PI / 2);
-  g.fillStyle = '#ffffff'; g.textBaseline = 'middle'; g.textAlign = 'left';
-  (g as any).letterSpacing = '-3px';
-  g.font = font(100); const nameW0 = g.measureText(MARKER_LABEL).width, modelW0 = g.measureText(MARKER_MODEL).width;
-  g.font = font(24, 700); const regW0 = g.measureText('®').width;
-  const gap0 = 18, total0 = nameW0 + regW0 + gap0 + modelW0;
-  const k = Math.min(1.45, (lh * 0.9) / total0);                                      // Schriftgröße so, dass die Zeile ≈ 90 % des Etiketts füllt (Höhe ≤ 70 % der Breite)
-  const px = Math.min(100 * k, lw * 0.72), sc = px / 100;
-  const nameW = nameW0 * sc, regW = regW0 * sc, modelW = modelW0 * sc, gap = gap0 * sc, total = nameW + regW + gap + modelW, x0 = -total / 2;
-  g.font = font(px); g.fillText(MARKER_LABEL, x0, px * 0.05);
-  g.font = font(px * 0.24, 700); g.fillText('®', x0 + nameW + 2, -px * 0.36);
-  g.font = font(px); g.fillText(MARKER_MODEL, x0 + nameW + regW + gap, px * 0.05);
-  g.restore();
-  // blaue Zeile neben dem Etikett
-  g.save(); g.translate(lx + lw + 52, ly + lh / 2); g.rotate(-Math.PI / 2);
-  g.fillStyle = '#1c2a86'; g.textBaseline = 'middle'; g.textAlign = 'center'; (g as any).letterSpacing = '1px'; g.font = font(50, 700);
-  g.fillText(MARKER_SUBLINE, 0, 0);
-  g.restore();
   const t = new THREE.CanvasTexture(c); t.colorSpace = SRGB; t.anisotropy = 8;
+  const FAMILY = '"Nunito Marker", "Arial Black", Arial, sans-serif';       // Nunito Black: runde, sehr fette Schrift, nah an der Vorlage
+  const draw = () => {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#eef2f7'; g.fillRect(0, 0, W, H);
+    const font = (px: number, wt = 900) => `${wt} ${px}px ${FAMILY}`;
+    // Etikett wie im Foto: schmal und lang (≈ 5:1), ≈ 70° des Umfangs breit, fast über die ganze Schaftlänge; die blaue Zeile steht darunter
+    const lw = 128, lx = 316, ly = 36, lh = 728, r = 30;
+    const grad = g.createLinearGradient(lx, 0, lx + lw, 0);
+    grad.addColorStop(0, '#d8341b'); grad.addColorStop(0.5, '#ee4022'); grad.addColorStop(1, '#d8341b');
+    g.fillStyle = grad; g.beginPath(); g.roundRect(lx, ly, lw, lh, r); g.fill();
+    // Name, ® und Modellnummer entlang des Schafts, von der Spitze zum Ende lesbar. Die Schrift im Foto ist deutlich breiter als normale Rundschriften:
+    // Höhe aus der Etikettbreite (Ziffern ≈ 62 % davon), die Zeile wird in der Länge auf ≈ 93 % des Etiketts gedehnt und mit feiner Kontur gefettet.
+    g.save(); g.translate(lx + lw / 2, ly + lh / 2); g.rotate(-Math.PI / 2);
+    g.fillStyle = '#ffffff'; g.strokeStyle = '#ffffff'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.lineJoin = 'round';
+    (g as any).letterSpacing = '0px';
+    const em = Math.min(lw * 0.62 / 0.72, 120);                                                   // Nunito: Ziffernhöhe ≈ 0,72 em
+    g.font = font(em); const nameW0 = g.measureText(MARKER_LABEL).width, modelW0 = g.measureText(MARKER_MODEL).width;
+    g.font = font(em * 0.24); const regW0 = g.measureText('®').width;
+    const gap0 = em * 0.16, total0 = nameW0 + regW0 + gap0 + modelW0;
+    const xs = (lh * 0.93) / total0;                                                              // horizontal dehnen, bis die Zeile das Etikett füllt
+    g.scale(xs, 1);
+    const x0 = -total0 / 2, base = em * 0.36, bold = em * 0.035;
+    g.lineWidth = bold;
+    g.font = font(em); g.fillText(MARKER_LABEL, x0, base); g.strokeText(MARKER_LABEL, x0, base);
+    g.font = font(em * 0.24); g.fillText('®', x0 + nameW0 + 2, base - em * 0.44);
+    g.font = font(em); g.fillText(MARKER_MODEL, x0 + nameW0 + regW0 + gap0, base); g.strokeText(MARKER_MODEL, x0 + nameW0 + regW0 + gap0, base);
+    g.restore();
+    // blaue Zeile neben dem Etikett
+    g.save(); g.translate(lx + lw + 52, ly + lh / 2); g.rotate(-Math.PI / 2);
+    g.fillStyle = '#1c2a86'; g.textBaseline = 'middle'; g.textAlign = 'center'; (g as any).letterSpacing = '1px'; g.font = font(48, 800);
+    g.fillText(MARKER_SUBLINE, 0, 0);
+    g.restore();
+    t.needsUpdate = true;
+  };
+  draw();
+  if (typeof document !== 'undefined' && document.fonts) void document.fonts.load('900 100px "Nunito Marker"').then(draw).catch(() => { /* Ersatzschrift bleibt */ });
   return t;
 }
 
