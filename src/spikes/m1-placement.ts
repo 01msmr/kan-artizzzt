@@ -9,6 +9,7 @@ import { hashParams } from '../common/params';
 import { PlacedPoster } from '../poster/placedPoster';
 import type { MenuItem } from '../ui/menuModel';
 import { loadRecord, restorePoster, savePoster } from '../poster/posterIO';
+import { cloud } from '../poster/cloud';
 import { MrWallProvider } from '../walls/mrWall';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
@@ -483,7 +484,9 @@ export class M1Placement implements Spike {
 
   private async restore(app: App, id: string): Promise<void> {
     try {
-      const rec = await loadRecord(id);
+      // `cloud:<name>:<id>` = aus der Galerie auf dem Server, sonst aus der lokalen Galerie
+      const parts = id.startsWith('cloud:') ? id.split(':') : null;
+      const rec = parts ? await cloud.fetchRecord(parts[1], parts[2]) : await loadRecord(id);
       if (!rec) { app.log.log('Wiederherstellen: Poster nicht gefunden:', id); return; }
       if (rec.wall !== this.wallKind()) {
         app.log.log(`Wiederherstellen: Poster hing im ${rec.wall === 'mr' ? 'echten Raum (MR)' : 'virtuellen Raum'}, hier nicht möglich. In der Galerie als PNG laden.`);

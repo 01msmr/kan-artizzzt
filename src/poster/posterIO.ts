@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import { PlacedPoster } from './placedPoster';
 import { canvasToPng, canvasToThumb, loadPngInto } from './pngIO';
 import { PosterStore, type PosterMeta, type PosterRecord } from './store';
+import { cloud } from './cloud';
 
 /** Poster in die Galerie speichern (neu oder aktualisieren). Liest die Pixel sofort, das Poster darf danach entfernt werden. */
 export async function savePoster(renderer: THREE.WebGLRenderer, poster: PlacedPoster, wall: 'virtual' | 'mr'): Promise<PosterMeta> {
@@ -18,6 +19,7 @@ export async function savePoster(renderer: THREE.WebGLRenderer, poster: PlacedPo
   };
   const store = await PosterStore.open();
   try { await store.put(rec); } finally { store.close(); }
+  void cloud.afterSave(rec);                                     // Galerie auf dem Server: hochladen oder auf den fehlenden Namen hinweisen (blockiert nicht)
   const { png: _p, thumb: _t, sketchPng: _s, ...meta } = rec;
   void _p; void _t; void _s;
   return meta;
