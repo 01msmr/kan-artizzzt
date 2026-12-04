@@ -14,7 +14,7 @@
  */
 
 import { maskBlocks, maskLocal, type StencilMask } from '../core/stencils';
-import { SPRAY_V2_GRAIN_OFFSET } from './spray';
+import { SPRAY_V2_GRAIN_OFFSET, SPRAY_V3_GRAIN_OFFSET } from './spray';
 
 export interface DropletConfig {
   /** Median des Tröpfchenradius (mm) der feinen Hauptmenge und Streuung (σ der Log-Normalverteilung). */
@@ -124,6 +124,7 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
   const stats: DropletStats = { count: 0, area: 0, expectedArea: 0 };
   if (!(flow > 0) || !(beta > 0)) return stats;
   const v2 = (s.grain ?? 0) >= SPRAY_V2_GRAIN_OFFSET - 0.5;          // Technik v2 (siehe spray.ts) oder v1 (altes Dichtemodell, kein Rauschen, kein Mitten-Schwerpunkt)
+  const v3 = (s.grain ?? 0) >= SPRAY_V3_GRAIN_OFFSET - 0.5;                 // v3: wie v2, nah schärfer (spray.ts) und feinere Partikel
   const cBoost = v2 ? CENTER_BOOST : 0;
 
   // Profil-Tabelle (Gewicht je Winkelstufe: Profil · sinθ) und Raumwinkel
@@ -155,10 +156,10 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
     const m = Math.sqrt(-2 * Math.log(u)); spare = m * Math.sin(2 * Math.PI * v); return m * Math.cos(2 * Math.PI * v);
   }; })();
 
-  const speckle = v2 ? (s.grain as number) - SPRAY_V2_GRAIN_OFFSET : 0.6;
+  const speckle = v2 ? (s.grain as number) - (v3 ? SPRAY_V3_GRAIN_OFFSET : SPRAY_V2_GRAIN_OFFSET) : 0.6;
   const coarseShare = v2 ? Math.min(0.45, cfg.coarseShare * Math.max(0.05, speckle / 0.6)) : cfg.coarseShare;       // Sprenkel: stärker bei kleinem Abstand und ungeschüttelt (spray.ts)
   const distM = hMid / s.pxPerM;
-  const medScale = v2 ? 1.2 - 0.5 * Math.min(1, Math.max(0, (distM - 0.04) / 0.31)) : 1;                          // nah etwas gröbere, weiter weg feinere Partikel (kaum einzeln sichtbar)
+  const medScale = v2 ? (v3 ? 0.8 : 1.2) - (v3 ? 0.25 : 0.5) * Math.min(1, Math.max(0, (distM - 0.04) / 0.31)) : 1;                          // nah etwas gröbere, weiter weg feinere Partikel (kaum einzeln sichtbar)
   const comp = v2 ? 1 / (E_NOISE * E_LOBE) : 1;                                                                  // Ausgleich für die Ausdünnung unten
   const fineArea = total * comp * (1 - coarseShare), coarseArea = total * comp * coarseShare;
   const medPx = cfg.medianMm * medScale * mmPx;
