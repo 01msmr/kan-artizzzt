@@ -24,11 +24,14 @@ export interface SprayTechnique { id: string; version: number; name: string; not
 export const SPRAY_TECHNIQUES: readonly SprayTechnique[] = [
   { id: 'v1', version: 1, name: 'v1 · Dichtemodell', note: 'glatter Kegel: Profil nach Rand, gleichmäßige Körnung, Sprenkel fest (Stand bis PR 40)' },
   { id: 'v2', version: 2, name: 'v2 · Aerosol-Kegel', note: 'nah eng, deckend und fast scharf; mit Abstand breiter und feinkörniger; Sprenkel nach Abstand und Durchmischung; Mitte voller; leicht unregelmäßig (ab PR 41)' },
+  { id: 'v3', version: 3, name: 'v3 · Aerosol schärfer', note: 'wie v2, nah aber sehr scharf (Rand ×0,25) und mit feineren Partikeln (nah ×0,8, weit weg ×0,55) (ab PR 45)' },
 ];
 export const SPRAY_LATEST = SPRAY_TECHNIQUES[SPRAY_TECHNIQUES.length - 1].id;
 export const sprayTechnique = (id: string): SprayTechnique => SPRAY_TECHNIQUES.find((t) => t.id === id) ?? SPRAY_TECHNIQUES[SPRAY_TECHNIQUES.length - 1];
 /** Technik v2 steckt im Pinsel-`grain` des Strichs (das Strichprotokoll speichert Pinsel je Segment): grain ≥ 10 → v2, Sprenkelwert = grain − 10. */
 export const SPRAY_V2_GRAIN_OFFSET = 10;
+/** v3 ebenso: grain ≥ 20 → v3, Sprenkelwert = grain − 20. */
+export const SPRAY_V3_GRAIN_OFFSET = 20;
 
 export interface SprayParams {
   radiusM: number; // Radius des Sprühflecks auf der Wand (senkrechter Treffer)
@@ -58,7 +61,8 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 export function sprayBrush(cap: { soft: number; grain: number }, distM: number, spit: number, tech: string = SPRAY_LATEST): { soft: number; grain: number } {
   if (tech === 'v1') return { soft: cap.soft, grain: cap.grain };
   const near = Math.exp(-distM / 0.06);
-  const soft = cap.soft * (0.25 + 1.15 * smooth(0.03, 0.30, distM));
+  const v3 = tech === 'v3';
+  const soft = cap.soft * ((v3 ? 0.25 : 0.5) + (v3 ? 1.15 : 0.9) * smooth(0.03, 0.30, distM));
   const base = 0.45 + 0.6 * Math.exp(-distM / 0.18);
-  return { soft, grain: SPRAY_V2_GRAIN_OFFSET + 0.6 * base * (1 + 5 * spit * near) };
+  return { soft, grain: (v3 ? SPRAY_V3_GRAIN_OFFSET : SPRAY_V2_GRAIN_OFFSET) + 0.6 * base * (1 + 5 * spit * near) };
 }

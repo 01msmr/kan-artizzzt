@@ -205,5 +205,8 @@ describe('Tröpfchen mit Schablone', () => {
     expect(a2 / e2).toBeGreaterThan(0.9); expect(a2 / e2).toBeLessThan(1.1);
     const coarse = (grain: number) => { let n = 0; for (let seed = 0; seed < 80; seed++) { const { b } = run(base({ flow: 0.1, grain, seed })); for (let k = 0; k < b.count; k++) if (b.data[k * 3 + 2] > 0.8) n++; } return n; };   // niedriger Fluss: keine vergrößerten Feinteilchen
     const lo = coarse(10 + 0.3), hi = coarse(10 + 2.4); expect(hi).toBeGreaterThan(lo * 3);
+    // v3 (grain ≥ 20): eigene Technik, Fläche bleibt gleich, aber feinere Partikel als v2 (mehr Teilchen bei gleicher Fläche)
+    const cnt = (grain: number) => { let n = 0; for (let seed = 0; seed < 20; seed++) n += run(base({ flow: 0.1, grain, seed })).b.count; return n; };
+    expect(cnt(20.6)).toBeGreaterThan(cnt(10.6) * 1.3);
   });
 });
