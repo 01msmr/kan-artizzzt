@@ -87,3 +87,10 @@ Noch nicht gebaut: Kachelung für Poster über 2 m, GPU-Erzeugung der Tröpfchen
 - `npm test`: Unit-Tests (Kernlogik, Geometrie, Tröpfchen, Menülayout). Die XR-Funktion wird in der echten VR-Umgebung (Quest) getestet; die früheren e2e-Tests mit simulierter Quest wurden abgeschafft (langsam, keine Aussagekraft für Handhaltung und Tracking).
 - Die Funktion wird auf der echten Quest geprüft (Listen in [SPIKES.md](SPIKES.md)).
 - Deployment: [DEPLOY.md](DEPLOY.md).
+
+## Farbpalette
+
+`src/data/palette.json` ist die einzige Quelle der Dosenfarben (18, je Farbe eine Dose im Regal: drei Reihen zu sechs). Grundfarben tragen nur `hex`, Mischfarben zusätzlich ein Rezept
+`mix: [[id, Gewicht], …]` (Beispiel: Hellblau = 2 × Blau + 1 × Weiß). `node scripts/palette-mix.mjs --write` rechnet die Mischung im OKLab-Raum und schreibt `hex`;
+ohne `--write` prüft das Skript (läuft in der CI: `npm run check:palette`), ob `hex` zum Rezept passt und ob alle Farben mindestens ΔE 0,07 auseinander liegen.
+Neue Farbe: Eintrag in die Datei, Skript mit `--write`, Test `shelf.test.ts` (Zahl der Slots) anpassen. Das Regal baut die Reihen aus der Länge der Liste.

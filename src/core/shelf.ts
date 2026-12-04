@@ -49,12 +49,13 @@ export class WallShelf {
     this.binPos = opts.binPos ?? [0, -0.14, 0.08];
     this.binRadius = opts.binRadius ?? 0.2;
     const cols = opts.columns ?? 6;
-    const dx = 0.12, rowY = [0.62, 0.34];
+    const dx = 0.12, rowCount = Math.ceil(opts.colorIds.length / cols);
+    const rowY = (row: number): number => 0.34 + 0.28 * (rowCount - 1 - row);       // unterste Dosenreihe fix (über den Köpfen), weitere Reihen darüber
     opts.colorIds.forEach((colorId, i) => {
       const col = i % cols, row = Math.floor(i / cols);
       this.canSlots.push({
         id: `can-${colorId}`, colorId,
-        pos: [(col - (cols - 1) / 2) * dx, rowY[row] ?? rowY[rowY.length - 1] - 0.28 * (row - 1), 0.05],
+        pos: [(col - (cols - 1) / 2) * dx, rowY(row), 0.05],
         can: new CanState(colorId), respawnIn: 0,
       });
       this.reserve.set(colorId, this.replenish ? Infinity : Math.max(0, (opts.stockPerColor ?? 2) - 1));

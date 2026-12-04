@@ -3,7 +3,7 @@ import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerM
 import type { App } from '../common/app';
 import { APEX_BACK_M, coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
 import { computeSpray, luminance, SPRAY_LATEST, SPRAY_TECHNIQUES, sprayBrush, sprayTechnique } from '../common/spray';
-import { CanState, CAPS, capById, SHAKE_FULL_S } from '../core/cans';
+import { CAPS, capById, SHAKE_FULL_S } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
 import { ShakeDetector } from '../core/shaking';
 import { SwipeDetector } from '../core/swipe';
@@ -12,14 +12,14 @@ import { WallShelf, type CanSlot } from '../core/shelf';
 import { distance, type Vec3 } from '../core/vec';
 import palette from '../data/palette.json';
 import type { PlacedPoster } from '../poster/placedPoster';
-import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
+import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, ShelfView } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
 import { arcAzimuthClear, ARC_AZIMUTH_DEG, arcFrame } from '../walls/boundsWalls';
 import { cloud, CloudError } from '../poster/cloud';
 import { applyKey, isKeyId, nameKeyFields } from '../core/nameKeys';
 import { missing, typing } from '../poster/cloudName';
-import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
-import { nextStencil, STENCILS, stencilAt, stencilExtent, type StencilDef, type StencilMask } from '../core/stencils';
+import { MarkerWall, type V2 } from '../core/markerWall';
+import { nextStencil, STENCILS, stencilAt, stencilExtent, type StencilMask } from '../core/stencils';
 import { attachStencilPaint, disposeStencilMesh, makeStencilMesh, makeStencilShadow, setStencilShadow, setStencilTint, TINT_NORMAL, TINT_READY } from '../shelf/stencilView';
 import { StencilPaint } from '../shelf/stencilPaint';
 import { toUV } from '../core/posterMath';
@@ -27,81 +27,13 @@ import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerW
 import { M1Placement } from './m1-placement';
 import { edgeDistanceM, extendedHit, maskToWall, WALL_PX_PER_M, WallLayer } from '../poster/wallLayer';
 
-type Side = 'left' | 'right';
-interface Held { can: CanState; mesh: CanMesh; shake: ShakeDetector; pos: THREE.Vector3; vel: THREE.Vector3; accel: number; /** Düsenöffnung (Weltposition) und Sprührichtung: der Strahl beginnt dort und geht entlang der Düse. */ noz: THREE.Vector3; ndir: THREE.Vector3 }
-interface HeldCap { capId: string; mesh: THREE.Group; pos: THREE.Vector3; dwell: number }
-/** Angeheftete Schablone auf dem Poster. */
-interface Pinned { def: StencilDef; mask: StencilMask; mesh: THREE.Group; paint: StencilPaint }
-/** Poster in der Hand (von der Wand abgezogen). */
-interface Torn { side: Side; grab: Vec3; m0: THREE.Matrix4; delta: Vec3 }
-/** Poster verlässt die Szene: zerknüllt oder in die Mappe geschoben. */
-interface Leaving { kind: 'crumple' | 'mappe'; t: number; m1: THREE.Matrix4; center: Vec3; target: Vec3 }
-/** Losgelassene Dose, die zum Regalplatz (oder, wenn leer, zum Eimer) gezogen wird. */
-interface Falling { can: CanState; mesh: CanMesh; pos: THREE.Vector3; vel: THREE.Vector3; landed: number; kind: 'slot' | 'bin'; slotId?: string }
-
-const CONSUMPTION = [
-  { name: 'realistisch (1x)', v: 1 },
-  { name: 'Spaß (0,5x)', v: 0.5 },
-  { name: 'Test (25x): Dose in ~30 s leer', v: 25 },
-];
-const DESKTOP_DIST = 0.15;
-const DESKTOP_DWELL_FRAMES = 3;
-const GRAB_RADIUS_XR = 0.1;
-const GRAB_RADIUS_DESKTOP = 0.08;
-const ATTACH_DIST = 0.035;     // Kopf näher als 3,5 cm an der Düse: aufstecken
-const ATTACH_DIST_XR = 0.07;   // XR: Kopf (Spitze des Zielstrahls) näher als 7 cm an der Düsenöffnung
-const CAP_REACH_XR = 0.15;     // XR: der Kopf hängt 15 cm vor dem Controller
-const ATTACH_DWELL = 0.1;      // ... und kurz dort halten (s)
-const NOZZLE_OFFSET = CAN_TOP;   // Oberkante des Sprühkopfs über dem Dosenmittelpunkt
-/** Versatz der Düsenöffnung gegen den Grip-Ursprung (x rechts, y oben, z nach hinten, Meter; x für die linke Hand gespiegelt). Auf der Quest abzustimmen (?noz=x,y,z in cm). */
-const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
-/**
- * Dose in der Hand, im Koordinatensystem des Controller-Griffs (Grip-Raum, in der Testanzeige: x rot, y grün, z blau): Die Düsenöffnung sitzt im Ursprung
- * (plus `canNozzleOffset`, Standard 0), die Dosenachse liegt in der grün-blauen Ebene und ist um diesen Winkel von Grün Richtung Blau gedreht.
- * Die Düse sprüht seitlich (rot, ±x): rechte Hand nach links, linke gespiegelt. Auf der Quest abzustimmen.
- */
-const CAN_AXIS_TILT_DEG = 65;   // 30° + 40° um die Sprührichtung (violette Achse), davon 5° zurückgedreht, in der grün-blauen Ebene von Grün nach Blau
-const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
-const SHELF_REACH_M = 0.75;       // Luftwand: Regal und Marker-Wand höchstens so weit vom Nutzer (Armreichweite)
-const SWIPE_MIN_WALL_DIST = 0.2;   // Wisch-Geste (Rückgängig/Wiederholen) zählt nur in der Luft, nicht beim Führen einer Schablone an der Wand
-const PLUME_FREE_LENGTH_M = 0.6;   // Sprühnebel ohne Wand im Strahl: so lang wird er gezeichnet
-const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
-/** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */
-const SKETCH_COLOR = 0x4f7cff;
-/** Marker auf dem Poster: deckender, dicker Strich (Ø 1,6 cm) in Skizzenblau. */
-const SKETCH_BRUSH = { soft: 0.1, grain: 0 };
-const MARKER_POSTER_R_M = 0.008;
-const GRAB_RADIUS_MARKER = 0.1;
-const PIN_MAX_DIST = 0.02;       // Schablone an der Wand (weniger als 2 cm): Trigger = anheften
-const PIN_MAX_SPEED = 0.1;       // ... und nicht, solange sie gerade schnell über die Wand wischt (m/s)
-const PIN_Z_M = 0.004;           // angeheftete Schablone liegt fast an der Wand
-const MAX_PINNED = 6;
-const STENCIL_STICK = 0.7;
-const WALL_ORIGIN_Y = 1.55;      // Höhe der Marker-Felder
-const MARKER_REACH = 0.10;       // Länge des Markers vor dem Controller (Spitze)
-const MARKER_KEY_DIST = 0.012;   // Taste drücken: Spitze höchstens 1,2 cm von der Wand (auch ohne Trigger), sonst Trigger
-const MARKER_DRAW_DIST = 0.03;   // gezeichnet wird nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist
-const DESKTOP_TEAR_OFF = 0.3;    // Desktop: abgezogenes Poster schwebt so weit vor der Wand
-const TEAR_CORNER_R = 0.12;      // Poster abziehen: Controller-Spitze höchstens so weit von einer Ecke
-const TAP_DIST = 0.05;           // Controller-Spitzen näher als 5 cm = Berührung
-const TAP_SPEED = 0.3;           // ... mit mindestens 0,3 m/s Annäherung (sonst nur Vorbeiführen)
-const TAP_WINDOW_S = 1.2;        // zwei Tipps in dieser Zeit = Zerknüllen
-const LEAVE_S = 0.5;             // Dauer von Zerknüllen / In-die-Mappe-Schieben
-const FIELDS: FieldDef[] = [
-  { id: 'save', label: 'Speichern', x: -0.11, y: 0, size: 0.08, threshold: 0.8 },   // wichtig: erst bei 80 % Füllung
-  { id: 'undo', label: 'Zurück', x: 0, y: 0, size: 0.08, threshold: 0.4 },
-  { id: 'redo', label: 'Weiter', x: 0.11, y: 0, size: 0.08, threshold: 0.4 },
-];
-const tup = (v: THREE.Vector3): Vec3 => [v.x, v.y, v.z];
-/** Intensitäts-Skalen unter den Feldern (Marker darüberziehen). Reihenfolge der Stufen: schwach → stark. */
-const SCALES: ScaleDef[] = [
-  { id: 'volume', label: 'Ton', x: 0, y: -0.12, w: 0.3, h: 0.06, labels: Array.from({ length: 11 }, (_, i) => (i === 0 ? 'aus' : `${i * 10} %`)) },
-  { id: 'consumption', label: 'Verbrauch', x: 0, y: -0.19, w: 0.3, h: 0.06, labels: ['Spaß 0,5×', 'echt 1×', 'Test 25×'] },
-  { id: 'scarcity', label: 'Vorrat', x: 0, y: -0.26, w: 0.3, h: 0.06, labels: ['unbegrenzt', 'knapp'] },
-  { id: 'sketch', label: 'Skizze', x: 0, y: -0.33, w: 0.3, h: 0.06, labels: ['aus', 'sichtbar'] },
-];
-/** Stufe der Skala „Verbrauch" → Index in CONSUMPTION (dort: echt, Spaß, Test). */
-const CONSUMPTION_BY_STEP = [1, 0, 2];
+import {
+  type Side, type Held, type HeldCap, type Pinned, type Torn, type Leaving, type Falling, CONSUMPTION, DESKTOP_DIST, DESKTOP_DWELL_FRAMES,
+  GRAB_RADIUS_XR, GRAB_RADIUS_DESKTOP, ATTACH_DIST, ATTACH_DIST_XR, CAP_REACH_XR, ATTACH_DWELL, NOZZLE_OFFSET, CAN_NOZZLE_OFFSET, CAN_AXIS_TILT_DEG,
+  SHELF_BOTTOM_Y, SHELF_REACH_M, SWIPE_MIN_WALL_DIST, PLUME_FREE_LENGTH_M, SHELF_GAP, SKETCH_COLOR, SKETCH_BRUSH, MARKER_POSTER_R_M,
+  GRAB_RADIUS_MARKER, PIN_MAX_DIST, PIN_MAX_SPEED, PIN_Z_M, MAX_PINNED, STENCIL_STICK, WALL_ORIGIN_Y, MARKER_REACH, MARKER_KEY_DIST,
+  MARKER_DRAW_DIST, DESKTOP_TEAR_OFF, TEAR_CORNER_R, TAP_DIST, TAP_SPEED, TAP_WINDOW_S, LEAVE_S, FIELDS, tup, SCALES, CONSUMPTION_BY_STEP,
+} from './m4-config';
 /**
  * M4/M5: Wandregal neben dem Poster, Dosen greifen (Grip halten), Farbe = andere Dose. Beide Hände können je eine Dose halten.
  * Dosen haben echte Füllmenge (400 ml), müssen geschüttelt werden, spucken bei wenig Druck und gehen leer. Leere Dosen kommen in den Eimer.
@@ -285,7 +217,7 @@ export class M4Shelf extends M1Placement {
         this.wallView?.setMappeHot(hot);
       }
       // Zerknüllen: mit dem anderen Controller zweimal gegen den haltenden tippen
-      if (xr && this.detectDoubleTap(app, dt, T.side)) { this.wallView?.setMappeHot(false); this.startLeaving(app, 'crumple'); return; }
+      if (xr && this.detectDoubleTap(app, dt)) { this.wallView?.setMappeHot(false); this.startLeaving(app, 'crumple'); return; }
       if (!h.held('squeeze')) {
         this.wallView?.setMappeHot(false);
         const pos = p ?? T.grab;
@@ -331,7 +263,7 @@ export class M4Shelf extends M1Placement {
   }
 
   /** Zwei Tipps der Controller-Spitzen innerhalb von TAP_WINDOW_S: true im Frame des zweiten Tipps. */
-  private detectDoubleTap(app: App, dt: number, holder: Side): boolean {
+  private detectDoubleTap(app: App, dt: number): boolean {
     const t = this.tap;
     t.clock += dt;
     const a = this.hand(app, 'left'), b = this.hand(app, 'right');
@@ -347,7 +279,6 @@ export class M4Shelf extends M1Placement {
       app.sfx.once('tick', [(a.origin.x + b.origin.x) / 2, (a.origin.y + b.origin.y) / 2, (a.origin.z + b.origin.z) / 2]);
     }
     t.near = near; t.prevD = d;
-    void holder;
     if (tapped && t.count >= 2) { t.count = 0; return true; }
     return false;
   }
@@ -1194,7 +1125,7 @@ export class M4Shelf extends M1Placement {
     const xrNow = app.renderer.xr.isPresenting;
     const o = xrNow ? tup(held.noz) : tup(h.origin), d = xrNow ? tup(held.ndir) : tup(h.dir);      // XR: Strahl aus der Düsenöffnung entlang der Düse
     const eh = extendedHit(poster.rect, o, d);                                                       // Poster samt Rand (Wandschicht)
-    this.updatePlume(app, side, dt, o, d, eh ? eh.t : PLUME_FREE_LENGTH_M, capById(held.can.capId).coneDeg, tick.flow, colorHex(held.can.colorId));
+    this.updatePlume(side, dt, o, d, eh ? eh.t : PLUME_FREE_LENGTH_M, capById(held.can.capId).coneDeg, tick.flow, colorHex(held.can.colorId));
     const wall0 = this.wallLayers.get(poster);
     if (!eh) { poster.paint.end(side); wall0?.end(side); return; }
     const hit = poster.intersect(o, d);
@@ -1252,11 +1183,10 @@ export class M4Shelf extends M1Placement {
   }
 
   /** Sprühnebel (Kegel mit Farbnebel) von der Düse bis zur Wand, Dichte = Strahlstärke (Tastendruck · Mischung). */
-  private updatePlume(app: App, side: Side, dt: number, o: Vec3, d: Vec3, length: number, coneDeg: number, strength: number, color: string): void {
+  private updatePlume(side: Side, dt: number, o: Vec3, d: Vec3, length: number, coneDeg: number, strength: number, color: string): void {
     let p = this.plume[side];
     if (!p) { p = new SprayPlume(); this.sceneRef.add(p.mesh); this.plume[side] = p; }
     p.update(dt, new THREE.Vector3(o[0], o[1], o[2]), new THREE.Vector3(d[0], d[1], d[2]), length, (coneDeg * Math.PI) / 360, strength, color);
-    void app;
   }
 
   /** Wandschicht des Posters (entsteht beim ersten Sprühen am Rand oder daneben). */

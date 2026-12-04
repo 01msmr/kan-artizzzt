@@ -33,7 +33,7 @@ Vollständig in [docs/BEDIENUNG.md](docs/BEDIENUNG.md).
 npm install
 npm run dev          # https-Dev-Server, auf der Quest öffnen (siehe docs/SPIKES.md, Abschnitt „Starten")
 npm run typecheck    # tsc
-npm test             # Unit-Tests (vitest, ca. 150 Tests, wenige Sekunden)
+npm test             # Unit-Tests (vitest, ca. 180 Tests, wenige Sekunden)
 npm run build        # Typcheck + Produktions-Build nach dist/
 ```
 

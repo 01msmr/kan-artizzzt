@@ -6,16 +6,19 @@ import { CanState } from './cans';
 const colorIds = palette.map((p) => p.id);
 
 describe('WallShelf', () => {
-  it('hat 12 Dosen-Slots (je Farbe) und einen Slot pro Cap, alle Dosen voll', () => {
+  it('hat 18 Dosen-Slots (je Farbe) und einen Slot pro Cap, alle Dosen voll', () => {
     const s = new WallShelf({ colorIds });
-    expect(s.canSlots).toHaveLength(12);
+    expect(s.canSlots).toHaveLength(18);
     expect(s.capSlots).toHaveLength(5);
     expect(s.canSlots.every((x) => x.can && x.can.fraction === 1)).toBe(true);
   });
-  it('Slots stehen in zwei Reihen ohne Überlappung', () => {
+  it('Slots stehen in drei Reihen zu je sechs ohne Überlappung, die unterste Reihe bleibt über den Köpfen', () => {
     const s = new WallShelf({ colorIds });
     const ys = new Set(s.canSlots.map((x) => x.pos[1]));
-    expect(ys.size).toBe(2);
+    expect(ys.size).toBe(3);
+    expect(Math.min(...ys)).toBeCloseTo(0.34, 9);
+    expect(Math.max(...ys)).toBeCloseTo(0.9, 9);
+    expect(Math.max(...new WallShelf({ colorIds: colorIds.slice(0, 12) }).canSlots.map((x) => x.pos[1]))).toBeCloseTo(0.62, 9);     // 12 Farben: wie bisher zwei Reihen
     for (const a of s.canSlots) for (const b of s.canSlots) if (a !== b) {
       expect(Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1])).toBeGreaterThan(0.08);
     }

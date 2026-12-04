@@ -159,6 +159,6 @@ export async function showGallery(root: HTMLElement): Promise<void> {
   };
 
   renderPanel();
-  cloud.on('progress', (p: { done: number; total: number }) => setStatus(`Lade Poster hoch … ${p.done} von ${p.total}`));
+  cloud.on('progress', (p) => setStatus(`Lade Poster hoch … ${p.done} von ${p.total}`));
   await Promise.all([renderCloud(), renderLocal()]);
 }

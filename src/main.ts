@@ -50,7 +50,7 @@ if (id === 'gallery' || id.startsWith('gallery/')) {
       app.log.log('Poster nur lokal gespeichert. Name anlegen: Tastatur an der Marker-Wand (Tasten antippen, dann OK), dann lädt es hoch.');
       app.sfx.once('tick');
     });
-    cloud.on('uploaded', (d: any) => app.log.log(`In der Galerie ${d.name}: ${d.count} Poster`));
+    cloud.on('uploaded', (d) => app.log.log(`In der Galerie ${d.name}: ${d.count} Poster`));
     void cloud.syncLocal().then((r) => { if (r.uploaded || r.failed) app.log.log(`Galerie-Abgleich: ${r.uploaded} hochgeladen, ${r.failed} fehlgeschlagen`); });
     return app.start();
   });
