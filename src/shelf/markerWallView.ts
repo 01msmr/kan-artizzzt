@@ -4,6 +4,7 @@ import { add, dot, scale, sub, type Vec3 } from '../core/vec';
 
 export interface WallFrame { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 }
 
+import { isKeyId, NAME_DISPLAY } from '../core/nameKeys';
 const PX_PER_M = 2000;
 export const INK_COLOR = '#4f7cff';       // Skizzenblau: derselbe Marker schreibt auf Feldern und auf dem Poster
 /** Dicker Marker: 10 mm Strichbreite. */
@@ -138,6 +139,7 @@ export class MarkerWallView {
   private panels = new Map<string, { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; rev: number; done: number }>();
   private scalePanels = new Map<string, { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; rev: number }>();
   private mappe: THREE.Mesh;
+  private display: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; text: string; hint: string } | null = null;
 
   constructor(readonly wall: MarkerWall, readonly frame: WallFrame, mappeLocal: Vec3) {
     this.mappeLocal = mappeLocal;
@@ -150,6 +152,8 @@ export class MarkerWallView {
       ...wall.fields.map((f) => ({ x0: f.def.x - f.def.size / 2, x1: f.def.x + f.def.size / 2, y0: f.def.y - f.def.size / 2, y1: f.def.y + f.def.size / 2 })),
       ...wall.scales.map((c) => ({ x0: c.def.x - c.def.w / 2, x1: c.def.x + c.def.w / 2, y0: c.def.y - c.def.h / 2, y1: c.def.y + c.def.h / 2 })),
     ];
+    const hasKeys = wall.fields.some((f) => isKeyId(f.def.id));
+    if (hasKeys) rects.push({ x0: NAME_DISPLAY.x - NAME_DISPLAY.w / 2, x1: NAME_DISPLAY.x + NAME_DISPLAY.w / 2, y0: NAME_DISPLAY.y - NAME_DISPLAY.h / 2, y1: NAME_DISPLAY.y + NAME_DISPLAY.h / 2 });
     const bx0 = Math.min(...rects.map((r) => r.x0)) - 0.025, bx1 = Math.max(...rects.map((r) => r.x1)) + 0.025;
     const by0 = Math.min(...rects.map((r) => r.y0)) - 0.03, by1 = Math.max(...rects.map((r) => r.y1)) + 0.03;
     const board = new THREE.Mesh(new THREE.PlaneGeometry(bx1 - bx0, by1 - by0), new THREE.MeshBasicMaterial({ color: 0x37474f }));
@@ -178,6 +182,17 @@ export class MarkerWallView {
       this.scalePanels.set(c.def.id, { canvas, tex, rev: -1 });
     }
 
+    if (hasKeys) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(NAME_DISPLAY.w * PX_PER_M); canvas.height = Math.round(NAME_DISPLAY.h * PX_PER_M);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(NAME_DISPLAY.w, NAME_DISPLAY.h), new THREE.MeshBasicMaterial({ map: tex }));
+      m.position.set(NAME_DISPLAY.x, NAME_DISPLAY.y, 0.004);
+      this.group.add(m);
+      this.display = { canvas, tex, text: '\u0000', hint: '\u0000' };
+    }
+
     // Mappe: aufgestellte Kartonmappe mit Beschriftung
     const label = document.createElement('canvas'); label.width = 256; label.height = 340;
     const g = label.getContext('2d')!;
@@ -201,6 +216,22 @@ export class MarkerWallView {
   }
 
   setMappeHot(on: boolean): void { this.mappe.scale.setScalar(on ? 1.08 : 1); }
+
+  /** Anzeige über der Namens-Tastatur: große Zeile (Name) und kleine Zeile (Hinweis, mit „!“ vorn orange). Zeichnet nur bei Änderung. */
+  setDisplay(text: string, hint: string): void {
+    const d = this.display;
+    if (!d || (d.text === text && d.hint === hint)) return;
+    d.text = text; d.hint = hint;
+    const g = d.canvas.getContext('2d')!, W = d.canvas.width, H = d.canvas.height;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#f2ede0'; g.beginPath(); g.roundRect(0, 0, W, H, H * 0.14); g.fill();
+    g.textBaseline = 'middle'; g.textAlign = 'left';
+    g.fillStyle = 'rgba(40,50,56,0.95)'; g.font = `bold ${H * 0.5}px system-ui, sans-serif`;
+    g.fillText(text, W * 0.02, H * 0.36);
+    g.fillStyle = hint.startsWith('!') ? '#c24e00' : 'rgba(40,50,56,0.7)'; g.font = `${H * 0.24}px system-ui, sans-serif`;
+    g.fillText(hint.replace(/^!/, ''), W * 0.02, H * 0.82);
+    d.tex.needsUpdate = true;
+  }
 
   /** Nur neu zeichnen, wenn sich Tinte oder Zustand geändert haben. */
   sync(): void {
@@ -227,8 +258,11 @@ export class MarkerWallView {
     g.fillStyle = '#f2ede0'; g.beginPath(); g.roundRect(0, 0, S, S, S * 0.08); g.fill();
     // Schablone: Beschriftung und Symbol blass, damit die Tinte darüber sichtbar bleibt
     g.fillStyle = 'rgba(40,50,56,0.55)'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `bold ${S * 0.42}px system-ui, sans-serif`; g.fillText(SYMBOLS[f.def.id] ?? '•', c, c - S * 0.08);
-    g.font = `bold ${S * 0.13}px system-ui, sans-serif`; g.fillText(f.def.label, c, S * 0.86);
+    if (isKeyId(f.def.id)) { g.font = `bold ${S * 0.6}px system-ui, sans-serif`; g.fillText(f.def.label.length > 1 ? f.def.label : f.def.label.toUpperCase(), c, c + S * 0.03); }
+    else {
+      g.font = `bold ${S * 0.42}px system-ui, sans-serif`; g.fillText(SYMBOLS[f.def.id] ?? '•', c, c - S * 0.08);
+      g.font = `bold ${S * 0.13}px system-ui, sans-serif`; g.fillText(f.def.label, c, S * 0.86);
+    }
     const fade = f.done ? Math.max(0, 1 - f.doneT / 0.7) : 1;
     g.globalAlpha = fade; g.strokeStyle = INK_COLOR; g.lineCap = 'round'; g.lineWidth = MARKER_WIDTH_M * PX_PER_M;
     for (const s of f.ink) {

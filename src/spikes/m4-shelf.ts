@@ -13,6 +13,9 @@ import type { PlacedPoster } from '../poster/placedPoster';
 import { CAN_NOZZLE_LOCAL, CAN_TOP, colorHex, colorName, makeCanMesh, ShelfView, type CanMesh } from '../shelf/shelfView';
 import type { MenuItem } from '../ui/menuModel';
 import { arcAzimuthClear, ARC_AZIMUTH_DEG, arcFrame } from '../walls/boundsWalls';
+import { cloud, CloudError } from '../poster/cloud';
+import { applyKey, isKeyId, nameKeyFields } from '../core/nameKeys';
+import { missing, typing } from '../poster/cloudName';
 import { MarkerWall, type FieldDef, type ScaleDef, type V2 } from '../core/markerWall';
 import { nextStencil, STENCILS, stencilAt, stencilExtent, type StencilDef, type StencilMask } from '../core/stencils';
 import { attachStencilPaint, disposeStencilMesh, makeStencilMesh, makeStencilShadow, setStencilShadow, setStencilTint, TINT_NORMAL, TINT_READY } from '../shelf/stencilView';
@@ -126,6 +129,10 @@ export class M4Shelf extends M1Placement {
   sprayTech: string = sprayTechnique(new URLSearchParams(location.search).get('spray') ?? SPRAY_LATEST).id;
   scarcity = false;
 
+  nameBase = '';
+  private nameHint = '';
+  private claiming = false;
+  private needNameHint = false;
   markerWall: MarkerWall | null = null;
   wallView: MarkerWallView | null = null;
   torn: Torn | null = null;
@@ -176,6 +183,8 @@ export class M4Shelf extends M1Placement {
   init(app: App): void {
     super.init(app);
     this.sceneRef = app.scene;
+    cloud.on('needName', () => { this.needNameHint = true; app.sfx.once('tick'); });
+    cloud.on('named', () => { this.needNameHint = false; });
   }
 
   // ---------------- Poster <-> Regal ----------------
@@ -442,7 +451,31 @@ export class M4Shelf extends M1Placement {
     w.setValue('sketch', this.poster?.sketchVisible === false ? 0 : 1);
   }
 
+  /** Namens-Tastatur: Taste auslösen, bei OK den Namen beim Server anlegen (bisherige Poster werden dabei hochgeladen). */
+  private runKey(app: App, id: string, at: Vec3): void {
+    app.sfx.once('tick', at);
+    if (this.claiming) return;
+    const r = applyKey(this.nameBase, id);
+    this.nameBase = r.base;
+    if (id.endsWith(':ok') && !r.submit) { this.nameHint = `!noch ${missing(r.base)} Zeichen`; return; }
+    this.nameHint = '';
+    if (!r.submit) return;
+    this.claiming = true; this.nameHint = 'wird angelegt …';
+    cloud.claim(r.base).then((n) => { this.nameBase = ''; this.nameHint = ''; app.sfx.once('chime', at); app.log.log(`Name angelegt: ${n}. Merk ihn dir, er ist dein Zugang zur Galerie.`); })
+      .catch((e) => { this.nameHint = '!' + (e instanceof CloudError ? e.message : 'Fehler'); app.log.log('Name anlegen fehlgeschlagen:', String(e)); })
+      .finally(() => { this.claiming = false; });
+  }
+
+  /** Anzeige über den Tasten: Name beim Tippen, sonst der vorhandene Name; Hinweis, wenn nach dem Speichern noch kein Name da ist. */
+  private updateNameDisplay(): void {
+    const n = cloud.name;
+    const typed = this.nameBase.length > 0 || !n;
+    const hint = this.nameHint || (n && !this.nameBase ? 'Dein Name. Neuen tippen: Tasten mit dem Marker ausfüllen' : !n && this.needNameHint ? '!Poster gespeichert. Lege einen Namen an: Tasten füllen, dann OK' : 'Name anlegen: Tasten mit dem Marker ausfüllen, dann OK');
+    this.wallView?.setDisplay(typed ? typing(this.nameBase) : n!, hint);
+  }
+
   private runField(app: App, id: string, at: Vec3): void {
+    if (isKeyId(id)) { this.runKey(app, id, at); return; }
     const poster = this.poster;
     if (!poster) return;
     if (id === 'save') { app.sfx.once('chime', at); void this.save(app, 'Marker'); }
@@ -755,7 +788,7 @@ export class M4Shelf extends M1Placement {
     this.sceneRef.add(this.view.group);
 
     // Marker-Wand (links vom Poster bzw. links im Bogen), darunter die Mappe
-    this.markerWall = new MarkerWall(FIELDS, SCALES);
+    this.markerWall = new MarkerWall([...FIELDS, ...nameKeyFields()], SCALES);
     this.wallView?.dispose();
     this.wallView = new MarkerWallView(this.markerWall, wallFrame, [0, -0.58, 0]);
     this.sceneRef.add(this.wallView.group);
@@ -807,6 +840,7 @@ export class M4Shelf extends M1Placement {
 
     view.setHover(sides.map((s) => this.hover[s]).filter((x): x is string => !!x), sides.map((s) => this.capHover[s]).filter((x): x is string => !!x));
     view.sync();
+    this.updateNameDisplay();
     this.wallView?.sync();
     for (const w of this.wallLayers.values()) w.flush();
     for (const sd of ['left', 'right'] as Side[]) this.stencilPaint[sd]?.flush();

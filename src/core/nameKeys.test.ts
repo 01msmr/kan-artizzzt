@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { applyKey, KEY_IDS, nameKeyFields, KEY_SIZE, KEY_PITCH } from './nameKeys';
+
+describe('Namens-Tastatur', () => {
+  it('hat 36 Zeichen plus Löschen und OK, alle Ids eindeutig', () => {
+    expect(KEY_IDS.length).toBe(38);
+    expect(new Set(KEY_IDS).size).toBe(38);
+  });
+  it('Tasten überlappen sich nicht und liegen über den Feldern', () => {
+    const f = nameKeyFields();
+    for (const a of f) {
+      expect(a.y - a.size / 2).toBeGreaterThan(0.06);
+      for (const b of f) if (a !== b) expect(Math.abs(a.x - b.x) >= KEY_SIZE || Math.abs(a.y - b.y) >= KEY_SIZE).toBe(true);
+    }
+    expect(KEY_PITCH).toBeGreaterThan(KEY_SIZE);
+  });
+  it('tippt bis 8 Zeichen, löscht, und OK erst ab 4', () => {
+    let b = '';
+    for (const c of 'ott') b = applyKey(b, 'k:' + c).base;
+    expect(applyKey(b, 'k:ok').submit).toBe(false);
+    b = applyKey(b, 'k:o').base;
+    expect(b).toBe('otto');
+    expect(applyKey(b, 'k:ok')).toEqual({ base: 'otto', submit: true });
+    for (const c of '12345') b = applyKey(b, 'k:' + c).base;
+    expect(b).toBe('otto1234');
+    expect(applyKey(b, 'k:bs').base).toBe('otto123');
+    expect(applyKey('', 'k:bs').base).toBe('');
+  });
+});
