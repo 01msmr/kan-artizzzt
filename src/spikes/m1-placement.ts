@@ -11,6 +11,7 @@ import type { MenuItem } from '../ui/menuModel';
 import { loadRecord, restorePoster, savePoster } from '../poster/posterIO';
 import { cloud } from '../poster/cloud';
 import { MrWallProvider } from '../walls/mrWall';
+import { HintLabel } from '../ui/hintLabel';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
 import { BoundsTracker } from '../walls/boundsTracker';
@@ -73,6 +74,9 @@ export class M1Placement implements Spike {
   private planeSig = '';
   private noWallS = 0;
   private inVr = false;
+  /** Mixed Reality (Passthrough): echte Wand per Raumerkennung, sonst Rückfall auf Berührung oder Luftwand. */
+  private inAr = false;
+  private hint = new HintLabel();
   /** Ecke wird gezogen (Größe ändern). Jede Hand darf, aber nur eine gleichzeitig. */
   drag: { corner: Corner; opposite: Vec3; side: 'left' | 'right' } | null = null;
 
@@ -114,7 +118,7 @@ export class M1Placement implements Spike {
     this.pin.visible = false;
     this.reticle.visible = false;
     this.reticle.renderOrder = 20;
-    app.scene.add(this.previewGroup, this.pin, this.reticle);
+    app.scene.add(this.previewGroup, this.pin, this.reticle, this.hint.sprite);
 
     // Desktop-Ansicht: näher an die Rückwand
     app.camera.position.set(0, 1.5, -1.6);
@@ -126,6 +130,7 @@ export class M1Placement implements Spike {
     const blend = (session as any).environmentBlendMode as string | undefined;
     const ar = blend ? blend !== 'opaque' : true;
     this.inVr = !ar;
+    this.inAr = ar;
     this.noWallS = 0;
     if (!ar) void this.bounds.start(session);
     if (feats?.includes('plane-detection')) {
@@ -155,6 +160,8 @@ export class M1Placement implements Spike {
 
   onSessionEnd(): void {
     this.inVr = false;
+    this.inAr = false;
+    this.hint.sprite.visible = false;
     this.bounds.stop();
     this.useVirtualRoom();
   }
@@ -194,7 +201,7 @@ export class M1Placement implements Spike {
    */
   private updateAirHandle(app: App): void {
     const plane = this.airWallPlane;
-    const show = this.inVr && this.wallSource === 'air' && !!plane && !this.poster;
+    const show = (this.inVr || this.inAr) && this.wallSource === 'air' && !!plane && !this.poster;
     if (!show) {
       if (this.airHandle) this.airHandle.visible = false;
       this.airGrab = null;
@@ -259,7 +266,8 @@ export class M1Placement implements Spike {
    * > fester virtueller Raum. Erkannte Ebenen gewinnen jederzeit, auch wenn sie erst später eintreffen.
    */
   private updateVrWalls(app: App, dt: number): void {
-    if (!this.inVr) return;
+    if (!this.inVr && !this.inAr) return;
+    if (this.inAr) { this.updateArWalls(app, dt); return; }
     const poly0 = this.bounds.polygon;
     const smallBounds = !!poly0 && poly0.length >= 3 && polygonArea(poly0) < MIN_ROOM_AREA;      // Stationary: kleiner fester Kreis um den Standort
     if (this.wallMode === 'virtual') { if (this.wallSource !== 'virtual') this.useVirtualRoom(); return; }
@@ -293,11 +301,32 @@ export class M1Placement implements Spike {
   }
 
   /**
+   * MR: erkannte Wand-Ebenen gewinnen jederzeit. Kommen keine (Raum nicht eingerichtet, Berechtigung verweigert, keine Raumerkennung), gibt es nach
+   * `noWallTimeoutS` eine per Berührung gesetzte Wand, sonst eine Luftwand vor dir, damit man nie ohne Wand dasteht.
+   */
+  private updateArWalls(app: App, dt: number): void {
+    const planes = this.mr?.planes ?? [];
+    if (planes.some((p) => p.placeable)) {
+      this.noWallS = 0;
+      if (this.wallSource !== 'planes' && this.mr && !this.poster) {
+        this.provider = this.mr; this.wallSource = 'planes'; this.airWallPlane = null; this.clearPlaneView();
+        app.log.log('Wände (MR): erkannte Raumebenen');
+      }
+      return;
+    }
+    if (this.poster || this.wallSource === 'air' || this.wallSource === 'touch') return;
+    this.noWallS += dt;
+    if (this.noWallS <= this.noWallTimeoutS) return;
+    if (this.touchWall) this.useStaticWalls(app, 'touch', [this.touchWall]);
+    else this.ensureAirWall(app, this.mr ? `keine Wand erkannt: ${planes.length} Ebenen, Raum in den Quest-Einstellungen einrichten` : 'keine Raumerkennung');
+  }
+
+  /**
    * Stick-Klick beim Platzieren: Die Controller-Spitze berührt die echte Wand. Begrenzung: nächste Wand dorthin verschieben (wird je Begrenzung
    * gespeichert). Sonst: Wand durch die Berührung legen (eine Berührung = quer zur Blickrichtung, zwei = Richtung durch beide Punkte).
    */
   protected touchRealWall(app: App, tip: Vec3): void {
-    if (!this.inVr || this.poster) return;
+    if ((!this.inVr && !this.inAr) || this.poster) return;
     if (this.wallSource === 'air') {
       const h = this.head(app);
       const dir: Vec3 = [tip[0] - h.pos[0], 0, tip[2] - h.pos[2]];
@@ -311,8 +340,8 @@ export class M1Placement implements Spike {
       app.input.pulse(app.input.right, 0.5, 40); app.sfx.once('pin', tip);
       return;
     }
-    if (this.wallSource === 'planes') { app.log.log('Wände sind erkannt: kein Abgleich nötig.'); return; }
-    if (this.wallSource === 'bounds') {
+    if (this.wallSource === 'planes' && (!this.inAr || this.mr?.planes.some((p) => p.placeable))) { app.log.log('Wände sind erkannt: kein Abgleich nötig.'); return; }
+    if (this.wallSource === 'bounds' && this.inVr) {
       const pick = pickWall(this.boundsWalls, tip);
       if (!pick) { app.log.log('Keine Begrenzungswand in der Nähe (näher an die Wand gehen).'); return; }
       const delta = refineOffset(pick.wall, tip);
@@ -350,7 +379,15 @@ export class M1Placement implements Spike {
     this.updateReticle(wallHit);
     if (!this.poster) this.placing(app, h, wallHit); else this.placed(app, h, o, d, dt);
     if (this.poster) { this.poster.update(dt); this.beforeFlush(app, dt); this.poster?.paint.update(dt); }
+    this.hint.update(dt);
     this.report(app, wallHit);
+  }
+
+  /** Zweite Hinweiszeile: was die Raumerkennung gerade liefert. */
+  private wallSummary(hit: WallHit | null): string {
+    const n = this.mr?.planes.length;
+    const src = this.wallSource === 'planes' ? `${n} Ebenen erkannt` : ({ air: 'Luftwand', touch: 'berührte Wand', virtual: 'virtueller Raum', bounds: 'Begrenzung' } as const)[this.wallSource];
+    return hit ? `"${hit.label ?? '?'}" · ${src}` : src;
   }
 
   // ---------------- Platzieren ----------------
@@ -379,6 +416,8 @@ export class M1Placement implements Spike {
           ? (wallHit && wallHit.placeable === false ? `hier nicht: ${wallHit.label}` : wallHit ? 'zu schräg (keine senkrechte Wand)' : 'keine Wand getroffen')
           : REASON[preview.reason];
         const tilt = wallHit ? (Math.asin(Math.min(1, Math.abs(wallHit.normal[1]))) * 180) / Math.PI : 0;
+        const hp = wallHit ? wallHit.point : [h.origin.x + h.dir.x * 0.6, h.origin.y + h.dir.y * 0.6, h.origin.z + h.dir.z * 0.6] as Vec3;
+        this.hint.show(`${this.message}\n${this.wallSummary(wallHit)}`, [hp[0], hp[1] + 0.14, hp[2]]);
         app.log.log(`Poster abgelehnt (${this.tool.state === 'idle' ? 'Punkt A' : 'Punkt B'}): ${this.message}`
           + (wallHit ? ` · Fläche "${wallHit.label}" (${wallHit.placeable ? 'platzierbar' : 'nicht platzierbar'}), ${(wallHit.t * 100).toFixed(0)} cm, Neigung ${tilt.toFixed(0)}° (max. 15°), Quelle ${this.wallSource}` : ` · keine Fläche getroffen, Quelle ${this.wallSource}`));
       }
