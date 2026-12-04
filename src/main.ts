@@ -47,7 +47,7 @@ if (id === 'gallery' || id.startsWith('gallery/')) {
     (window as any).__kan = { app, spike, painter, paintSession, pngIO, posterIO, cone, sfx, spray: sprayMod, caps: capsMod, store: { PosterStore } }; // Debug-Hook (Konsole)
     // Bisher gemalte Poster mit in die Galerie nehmen (nur wenn schon ein Name da ist), und nach jedem Speichern ohne Namen darauf hinweisen
     cloud.on('needName', () => {
-      app.log.log('Poster nur lokal gespeichert. Name anlegen: Tastatur an der Marker-Wand (Tasten ausfüllen, dann OK), dann lädt es hoch.');
+      app.log.log('Poster nur lokal gespeichert. Name anlegen: Tastatur an der Marker-Wand (Tasten antippen, dann OK), dann lädt es hoch.');
       app.sfx.once('tick');
     });
     cloud.on('uploaded', (d: any) => app.log.log(`In der Galerie ${d.name}: ${d.count} Poster`));

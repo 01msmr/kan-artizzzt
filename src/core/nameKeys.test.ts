@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { MarkerWall } from './markerWall';
 import { applyKey, KEY_IDS, nameKeyFields, KEY_SIZE, KEY_PITCH } from './nameKeys';
 
 describe('Namens-Tastatur', () => {
-  it('hat 36 Zeichen plus Löschen und OK, alle Ids eindeutig', () => {
+  it('hat 36 Zeichen plus Löschen und OK in QWERTZ-Reihen, alle Ids eindeutig', () => {
     expect(KEY_IDS.length).toBe(38);
     expect(new Set(KEY_IDS).size).toBe(38);
+    expect(KEY_IDS.slice(10, 20).join('')).toBe('qwertzuiop');
   });
   it('Tasten überlappen sich nicht und liegen über den Feldern', () => {
     const f = nameKeyFields();
@@ -25,5 +27,16 @@ describe('Namens-Tastatur', () => {
     expect(b).toBe('otto1234');
     expect(applyKey(b, 'k:bs').base).toBe('otto123');
     expect(applyKey('', 'k:bs').base).toBe('');
+  });
+  it('Taste löst durch Antippen aus, nicht durch Ausmalen, und leuchtet nur kurz', () => {
+    const wall = new MarkerWall(nameKeyFields());
+    const q = wall.field('k:q')!.def;
+    expect(wall.stroke([q.x - 0.02, q.y], [q.x + 0.02, q.y], 0.005)).toEqual([]);
+    expect(wall.field('k:q')!.coverage).toBe(0);
+    expect(wall.press([q.x, q.y])?.def.id).toBe('k:q');
+    expect(wall.press([q.x, q.y])).toBeNull();
+    wall.tick(0.2);
+    expect(wall.press([q.x, q.y])?.def.id).toBe('k:q');
+    expect(wall.press([5, 5])).toBeNull();
   });
 });
