@@ -21,10 +21,10 @@ describe('computeSpray (Spike-Modell)', () => {
 
   it('Sprühtechniken: aufsteigend nummeriert, v1 = altes Verhalten, v2 = neu, Standard = neueste', async () => {
     const m = await import('./spray');
-    expect(m.SPRAY_TECHNIQUES.map((t) => t.id)).toEqual(['v1', 'v2', 'v3']);
-    expect(m.SPRAY_TECHNIQUES.map((t) => t.version)).toEqual([1, 2, 3]);
-    expect(m.SPRAY_LATEST).toBe('v3');
-    expect(m.sprayTechnique('gibtsnicht').id).toBe('v3');
+    expect(m.SPRAY_TECHNIQUES.map((t) => t.id)).toEqual(['v1', 'v2', 'v3', 'v4']);
+    expect(m.SPRAY_TECHNIQUES.map((t) => t.version)).toEqual([1, 2, 3, 4]);
+    expect(m.SPRAY_LATEST).toBe('v4');
+    expect(m.sprayTechnique('gibtsnicht').id).toBe('v4');
     const cap = { soft: 0.6, grain: 0.6 };
     expect(m.sprayBrush(cap, 0.1, 0.5, 'v1')).toEqual({ soft: 0.6, grain: 0.6 });          // v1: Pinsel unverändert
     const near = m.sprayBrush(cap, 0.03, 1, 'v2'), far = m.sprayBrush(cap, 0.4, 1, 'v2'), farShaken = m.sprayBrush(cap, 0.4, 0, 'v2');
@@ -41,5 +41,16 @@ describe('computeSpray (Spike-Modell)', () => {
     expect(near2.soft).toBeCloseTo(0.6 * 0.5, 6);
     expect(near3.soft).toBeCloseTo(0.6 * 0.25, 6);
     expect(m.sprayBrush(cap, 1, 1, 'v3').soft).toBeCloseTo(0.6 * 1.4, 6);
+    // v4: eigene Markierung, Sprenkel nach Abstand und Druck, helle Farben mit schärferem Rand
+    const sp = (d: number, trig: number, spit = 0, lum = 0) => m.sprayBrush(cap, d, spit, 'v4', trig, lum).grain - m.SPRAY_V4_GRAIN_OFFSET;
+    expect(m.sprayBrush(cap, 0.1, 0, 'v4', 1).grain).toBeGreaterThanOrEqual(m.SPRAY_V4_GRAIN_OFFSET);
+    expect(m.sprayBrush(cap, 0.1, 0, 'v3', 1).grain).toBeLessThan(m.SPRAY_V4_GRAIN_OFFSET);
+    expect(sp(0.03, 0.15)).toBeGreaterThan(sp(0.03, 1) * 1.5);                       // nah: wenig Druck → deutlich mehr Sprenkel
+    expect(sp(0.3, 0.9)).toBeLessThan(sp(0.3, 0.2) * 0.4);                           // ab 20 cm: viel Druck → stark weniger
+    expect(sp(0.1, 0.9)).toBeGreaterThan(sp(0.3, 0.9) * 2);                          // unter 20 cm nimmt auch bei viel Druck nichts stark ab
+    expect(sp(0.3, 0.3)).toBeGreaterThan(sp(0.3, 0.9));                              // unter 40 % Druck keine Abnahme
+    expect(sp(0.03, 1)).toBeLessThan(m.sprayBrush(cap, 0.03, 0, 'v3').grain - m.SPRAY_V3_GRAIN_OFFSET);     // insgesamt seltener als v3
+    expect(m.sprayBrush(cap, 0.3, 0, 'v4', 1, 0.95).soft).toBeLessThan(m.sprayBrush(cap, 0.3, 0, 'v4', 1, 0.1).soft * 0.7);   // Gelb: schärferer Rand
+    expect(m.luminance('#ffee00')).toBeGreaterThan(0.85); expect(m.luminance(0x000000)).toBe(0);
   });
 });

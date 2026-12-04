@@ -4,16 +4,16 @@ import { blockedAt, maskBlocks, nextStencil, STENCILS, stencilAt, stencilExtent,
 const def = (id: string) => STENCILS.find((s) => s.id === id)!;
 
 describe('Schablonen', () => {
-  it('sieben Kantenschablonen: gerade Kante, Außen- und Innenradius in drei Größen', () => {
-    expect(STENCILS.map((s) => s.id)).toEqual(['edge', 'outer-s', 'outer-m', 'outer-l', 'inner-s', 'inner-m', 'inner-l']);
-    expect(STENCILS.filter((s) => s.kind === 'outer').map((s) => s.radiusM)).toEqual([0.05, 0.15, 0.4]);
-    expect(STENCILS.filter((s) => s.kind === 'inner').map((s) => s.radiusM)).toEqual([0.05, 0.15, 0.4]);
+  it('neun Schablonen: gerade Kante, Außen- und Innenradius in drei Größen, Dreieck klein und groß', () => {
+    expect(STENCILS.map((s) => s.id)).toEqual(['edge', 'outer-s', 'outer-m', 'outer-l', 'inner-s', 'inner-m', 'inner-l', 'tri-s', 'tri-l']);
+    expect(STENCILS.filter((s) => s.kind === 'outer').map((s) => s.radiusM)).toEqual([0.05, 0.15, 0.32]);      // große Schablonen: 20 % kleiner als zuvor (40 cm)
+    expect(STENCILS.filter((s) => s.kind === 'inner').map((s) => s.radiusM)).toEqual([0.05, 0.15, 0.32]);
   });
 
   it('Auswahl dreht rotierend durch alle Schablonen und „keine", vorwärts wie rückwärts', () => {
     let i = 0; const seen: (string | null)[] = [];
     for (let k = 0; k <= STENCILS.length; k++) { seen.push(stencilAt(i)?.id ?? null); i = nextStencil(i, 1); }
-    expect(seen).toEqual(['edge', 'outer-s', 'outer-m', 'outer-l', 'inner-s', 'inner-m', 'inner-l', null]);
+    expect(seen).toEqual(['edge', 'outer-s', 'outer-m', 'outer-l', 'inner-s', 'inner-m', 'inner-l', 'tri-s', 'tri-l', null]);
     expect(i).toBe(0);                                              // Kreis geschlossen
     expect(stencilAt(nextStencil(0, -1))).toBeNull();               // rückwärts von der ersten: „keine"
     expect(stencilAt(nextStencil(STENCILS.length, 1))?.id).toBe('edge');
@@ -45,8 +45,19 @@ describe('Schablonen', () => {
   it('Ausdehnung der Platte für die Darstellung', () => {
     expect(stencilExtent(def('edge'))).toEqual({ x0: -0.3, x1: 0.3, y0: -0.25, y1: 0 });
     expect(stencilExtent(def('outer-s'))).toEqual({ x0: -0.05, x1: 0.05, y0: -0.05, y1: 0.05 });
-    const p = 0.4 + 0.12;
+    const p = 0.32 + 0.12;
     expect(stencilExtent(def('inner-l')).x1).toBeCloseTo(p, 9);
+  });
+
+  it('Dreieck: Loch in der Platte, Spitze oben, Schwerpunkt in der Mitte', () => {
+    const t = def('tri-l');                                       // Seite 24 cm: Umkreisradius R = 13,86 cm
+    expect(blockedAt(t, 0, 0)).toBe(false);                       // Mitte offen
+    expect(blockedAt(t, 0, 0.13)).toBe(false);                    // nahe der Spitze noch im Loch
+    expect(blockedAt(t, 0, 0.145)).toBe(true);                    // über der Spitze: Platte
+    expect(blockedAt(t, 0.11, -0.06)).toBe(false);                // nahe der unteren rechten Ecke noch im Loch
+    expect(blockedAt(t, 0.11, 0.05)).toBe(true);                  // rechts neben der schrägen Kante: Platte
+    expect(blockedAt(t, 0, -0.08)).toBe(true);                    // unter der Grundseite (−R/2 = −6,9 cm): Platte
+    expect(stencilExtent(t).x1).toBeCloseTo(0.24 / Math.sqrt(3) + 0.12, 9);
   });
 
   it('Maske in Canvas-Pixeln: Lage und Drehung', () => {

@@ -14,7 +14,7 @@ import { MrWallProvider } from '../walls/mrWall';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
 import { BoundsTracker } from '../walls/boundsTracker';
-import { airWall, AIR_DIST_MAX, AIR_DIST_MIN, boundsKey, MIN_ROOM_AREA, pickWall, polygonArea, refineOffset, wallFromTouches, wallsFromBounds } from '../walls/boundsWalls';
+import { airWall, AIR_DIST_DEFAULT, AIR_DIST_MAX, AIR_DIST_MIN, boundsKey, MIN_ROOM_AREA, pickWall, polygonArea, refineOffset, wallFromTouches, wallsFromBounds } from '../walls/boundsWalls';
 import { buildAirWallView } from '../walls/airWallView';
 import type { PlaneData } from '../walls/planes';
 
@@ -66,6 +66,10 @@ export class M1Placement implements Spike {
   /** VR ohne Passthrough: erkannte Wände werden eingeblendet; ohne erkannte Wand nach dieser Zeit (s) Rückfall auf den virtuellen Raum. */
   noWallTimeoutS = 8;
   private vrPlaneView: THREE.Group | null = null;
+  /** Griff der Luftwand: Mitte der Wand, Abstand vom Kopf, gefasst mit Grip (nur solange noch kein Poster hängt). */
+  private airHandle: THREE.Mesh | null = null;
+  private airDist = AIR_DIST_DEFAULT;
+  private airGrab: 'left' | 'right' | null = null;
   private planeSig = '';
   private noWallS = 0;
   private inVr = false;
@@ -178,9 +182,64 @@ export class M1Placement implements Spike {
     if (this.wallSource === 'air' && this.airWallPlane) return;
     const h = this.head(app);
     this.airFwd = h.fwd; this.airCenter = [h.pos[0], h.pos[2]];
-    this.airWallPlane = airWall(h.pos, h.fwd);
+    this.airDist = AIR_DIST_DEFAULT;
+    this.airWallPlane = airWall(h.pos, h.fwd, this.airDist);
     this.useStaticWalls(app, 'air', [this.airWallPlane]);
-    app.log.log(`Wände (VR): Luftwand in Armreichweite (${why}). Anderen Abstand/Richtung: Controller dorthin halten und Stick drücken (${AIR_DIST_MIN}–${AIR_DIST_MAX} m).`);
+    app.log.log(`Wände (VR): Luftwand in Armreichweite (${why}). Abstand ändern: den Griff rechts an der Wand mit Grip fassen und vor/zurück ziehen (${AIR_DIST_MIN}–${AIR_DIST_MAX} m), oder Controller dorthin halten und Stick drücken.`);
+  }
+
+  /**
+   * Griff der Luftwand: eine orange Kapsel rechts an der Wand in Brusthöhe. Hand dran + Grip halten = Wand folgt der Hand vor/zurück
+   * (Abstand zum Kopf, auf die Blickrichtung der Wand projiziert). Sichtbar nur, solange kein Poster hängt (das Poster bliebe sonst zurück).
+   */
+  private updateAirHandle(app: App): void {
+    const plane = this.airWallPlane;
+    const show = this.inVr && this.wallSource === 'air' && !!plane && !this.poster;
+    if (!show) {
+      if (this.airHandle) this.airHandle.visible = false;
+      this.airGrab = null;
+      return;
+    }
+    if (!this.airHandle) {
+      const geo = new THREE.CapsuleGeometry(0.025, 0.14, 6, 12);
+      this.airHandle = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff9800 }));
+      this.airHandle.renderOrder = 30;
+      app.scene.add(this.airHandle);
+    }
+    const hd = this.airHandle;
+    hd.visible = true;
+    const [cx, cz] = this.airCenter;
+    const f = this.airFwd, n = Math.hypot(f[0], f[2]) || 1;
+    const fx = f[0] / n, fz = f[2] / n;
+    const right: Vec3 = [-fz, 0, fx];                                   // Blick nach −z: rechts = +x
+    // Fassen / Loslassen
+    const sides: ('right' | 'left')[] = ['right', 'left'];
+    const handPos = (s: 'right' | 'left'): Vec3 | null => { const x = app.input[s]; return x.valid ? [x.gripPos.x, x.gripPos.y, x.gripPos.z] : null; };
+    if (!this.airGrab) {
+      for (const s of sides) {
+        const p = handPos(s);
+        if (!p) continue;
+        const dx = p[0] - hd.position.x, dy = p[1] - hd.position.y, dz = p[2] - hd.position.z;
+        const near = dx * dx + dy * dy + dz * dz < 0.12 * 0.12;
+        hd.scale.setScalar(near ? 1.25 : 1);
+        if (near && app.input[s].pressed('squeeze')) { this.airGrab = s; app.input.pulse(app.input[s], 0.4, 40); app.sfx.once('pin', p); break; }
+      }
+    } else {
+      const x = app.input[this.airGrab], p = handPos(this.airGrab);
+      if (!x.held('squeeze') || !p) { this.airGrab = null; hd.scale.setScalar(1); app.log.log(`Luftwand: ${(this.airDist * 100).toFixed(0)} cm vor dir`); }
+      else {
+        const d = Math.min(AIR_DIST_MAX, Math.max(AIR_DIST_MIN, (p[0] - cx) * fx + (p[2] - cz) * fz));
+        if (Math.abs(d - this.airDist) > 0.004) {
+          this.airDist = d;
+          this.airWallPlane = airWall([cx, 0, cz], [fx, 0, fz], d);
+          this.useStaticWalls(app, 'air', [this.airWallPlane]);
+          app.input.pulse(x, 0.12, 15);
+        }
+      }
+    }
+    const d = this.airDist;
+    hd.position.set(cx + fx * d + right[0] * 0.75, 1.05, cz + fz * d + right[2] * 0.75);
+    hd.scale.setScalar(this.airGrab ? 1.3 : hd.scale.x);
   }
 
   private storeKey(): string | null { return this.bounds.polygon ? `kan.wallOffsets.${boundsKey(this.bounds.polygon)}` : null; }
@@ -245,6 +304,7 @@ export class M1Placement implements Spike {
       const dist = Math.hypot(dir[0], dir[2]);
       if (dist < 0.05) return;
       this.airFwd = dir; this.airCenter = [h.pos[0], h.pos[2]];
+      this.airDist = Math.min(AIR_DIST_MAX, Math.max(AIR_DIST_MIN, dist));
       this.airWallPlane = airWall(h.pos, dir, dist);
       this.useStaticWalls(app, 'air', [this.airWallPlane]);
       app.log.log(`Luftwand gesetzt: ${(Math.min(AIR_DIST_MAX, Math.max(AIR_DIST_MIN, dist)) * 100).toFixed(0)} cm vor dir.`);
@@ -283,6 +343,7 @@ export class M1Placement implements Spike {
     }
     if (frame && this.inVr) { const ref = app.renderer.xr.getReferenceSpace(); if (ref) this.bounds.update(frame, ref); }
     this.updateVrWalls(app, dt);
+    this.updateAirHandle(app);
     const o = tup(h.origin), d = tup(h.dir);
     const wallHit = h.valid ? this.provider.raycast(o, d) : null;
 

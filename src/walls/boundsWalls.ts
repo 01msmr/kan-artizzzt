@@ -135,9 +135,9 @@ export function wallFromTouches(points: readonly Vec3[], head: Vec3, id = 'touch
 export const projectOnWall = (wall: PlaneData, pt: Vec3): Vec3 => sub(pt, scale(wall.y, dot(sub(pt, wall.origin), wall.y)));
 
 /** Entfernungen der Luftwand (Stationary): Armreichweite. */
-export const AIR_DIST_MIN = 0.4;
-export const AIR_DIST_MAX = 0.9;
-export const AIR_DIST_DEFAULT = 0.7;
+export const AIR_DIST_MIN = 0.5;
+export const AIR_DIST_MAX = 1.6;
+export const AIR_DIST_DEFAULT = 1.0;
 /** Azimut von Regal und Marker-Wand im Bogen um den Nutzer (Grad von der Blickrichtung zur Wand). */
 export const ARC_AZIMUTH_DEG = 55;
 

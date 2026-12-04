@@ -26,7 +26,7 @@ export class StencilPaint implements StencilPaintSink {
   }
 
   splat(u: number, v: number, rM: number, r: number, g: number, b: number): void {
-    this.painter.addRaw((u - this.x0) * PX_PER_M, (v - this.y0) * PX_PER_M, Math.max(0.5, rM * PX_PER_M), r, g, b);
+    this.painter.addRaw((u - this.x0) * PX_PER_M, (v - this.y0) * PX_PER_M, rM * PX_PER_M, r, g, b);
   }
 
   flush(): void { this.painter.flush(); }
