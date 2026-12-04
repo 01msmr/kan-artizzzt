@@ -32,6 +32,33 @@ export function pointInPolygon(px: number, pz: number, poly: readonly (readonly 
   return inside;
 }
 
+/** Abstand eines Punkts zum Polygonrand (2D). */
+export function polygonDistance(px: number, pz: number, poly: readonly (readonly [number, number])[]): number {
+  let best = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, az] = poly[j], [bx, bz] = poly[i];
+    const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+    const u = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+    best = Math.min(best, Math.hypot(px - (ax + u * dx), pz - (az + u * dz)));
+  }
+  return best;
+}
+
+/** Diagnose bei Fehltreffer: die Ebene, deren Rand dem Strahl am nächsten liegt (Label, Normale, Strahllänge, Abstand zum Rand). */
+export function nearestMiss(planes: readonly PlaneData[], origin: Vec3, dir: Vec3): string {
+  let best: { d: number; txt: string } | null = null;
+  for (const pl of planes) {
+    const den = dot(dir, pl.y);
+    if (Math.abs(den) < 1e-6) continue;
+    const t = dot(sub(pl.origin, origin), pl.y) / den;
+    const rel = sub(add(origin, scale(dir, t)), pl.origin);
+    const d = pointInPolygon(dot(rel, pl.x), dot(rel, pl.z), pl.polygon) ? 0 : polygonDistance(dot(rel, pl.x), dot(rel, pl.z), pl.polygon);
+    const txt = `${pl.label} n=(${pl.y.map((v) => v.toFixed(2)).join(',')}) t=${t.toFixed(2)} Rand ${(d * 100).toFixed(0)}cm`;
+    if (!best || (t > 0 ? d : d + 100) < best.d) best = { d: t > 0 ? d : d + 100, txt };
+  }
+  return best?.txt ?? 'keine Ebene schneidet den Strahl';
+}
+
 /** Rechteckige Fläche aus Mittelpunkt, Normale, "rechts"-Achse und Halbmaßen. */
 export function rectPlane(
   id: string, label: string, placeable: boolean,
@@ -47,7 +74,7 @@ export function rectPlane(
 }
 
 /** Nächster Treffer des Strahls mit den Flächen. Die Normale wird zum Strahlursprung gedreht. */
-export function raycastPlanes(planes: readonly PlaneData[], origin: Vec3, dir: Vec3): (WallHit & { t: number }) | null {
+export function raycastPlanes(planes: readonly PlaneData[], origin: Vec3, dir: Vec3, margin = 0): (WallHit & { t: number }) | null {
   let best: (WallHit & { t: number }) | null = null;
   for (const pl of planes) {
     const den = dot(dir, pl.y);
@@ -56,7 +83,7 @@ export function raycastPlanes(planes: readonly PlaneData[], origin: Vec3, dir: V
     if (t <= 0 || (best && t >= best.t)) continue;
     const point = add(origin, scale(dir, t));
     const rel = sub(point, pl.origin);
-    if (!pointInPolygon(dot(rel, pl.x), dot(rel, pl.z), pl.polygon)) continue;
+    if (!pointInPolygon(dot(rel, pl.x), dot(rel, pl.z), pl.polygon) && !(margin > 0 && polygonDistance(dot(rel, pl.x), dot(rel, pl.z), pl.polygon) <= margin)) continue;
     best = {
       t, point, wallId: pl.id, label: pl.label, placeable: pl.placeable,
       normal: den > 0 ? scale(pl.y, -1) : pl.y,

@@ -1,5 +1,5 @@
 import type { Vec3 } from '../core/vec';
-import { raycastPlanes, type PlaneData, type WallProvider } from './planes';
+import { nearestMiss, raycastPlanes, type PlaneData, type WallProvider } from './planes';
 
 /**
  * Labels der Quest-Raumerkennung, auf denen man KEIN Poster aufhängen darf (Möbel, Öffnungen, Boden/Decke). Alles andere an einer senkrechten
@@ -11,6 +11,9 @@ export const BLOCKED_LABELS = new Set(['floor', 'ceiling', 'table', 'couch', 'do
 export function isPlaceable(label: string, normalY: number): boolean {
   return !BLOCKED_LABELS.has(label) && Math.abs(normalY) < 0.5;
 }
+
+/** Toleranz am Rand erkannter Ebenen (m). */
+export const EDGE_MARGIN_M = 0.3;
 
 /**
  * Wand-Quelle für Mixed Reality: übernimmt die von WebXR erkannten Ebenen (`frame.detectedPlanes`).
@@ -45,5 +48,9 @@ export class MrWallProvider implements WallProvider {
     this.planes = out;
   }
 
-  raycast(origin: Vec3, dir: Vec3) { return raycastPlanes(this.planes, origin, dir); }
+  /** Strahl auf die Ebenen; trifft er keine Fläche, wird eine kleine Toleranz am Rand zugelassen (Raumerkennung ist ungenau). */
+  raycast(origin: Vec3, dir: Vec3) { return raycastPlanes(this.planes, origin, dir) ?? raycastPlanes(this.planes, origin, dir, EDGE_MARGIN_M); }
+
+  /** Für die Fehlersuche: nächste verfehlte Ebene. */
+  miss(origin: Vec3, dir: Vec3): string { return nearestMiss(this.planes, origin, dir); }
 }

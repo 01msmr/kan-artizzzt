@@ -417,7 +417,9 @@ export class M1Placement implements Spike {
           : REASON[preview.reason];
         const tilt = wallHit ? (Math.asin(Math.min(1, Math.abs(wallHit.normal[1]))) * 180) / Math.PI : 0;
         const hp = wallHit ? wallHit.point : [h.origin.x + h.dir.x * 0.6, h.origin.y + h.dir.y * 0.6, h.origin.z + h.dir.z * 0.6] as Vec3;
-        this.hint.show(`${this.message}\n${this.wallSummary(wallHit)}`, [hp[0], hp[1] + 0.14, hp[2]]);
+        const miss = !wallHit && this.mr ? this.mr.miss(tup(h.origin), tup(h.dir)) : '';
+    if (miss) app.log.log(`Strahl verfehlt alle Ebenen. Nächste: ${miss}`);
+    this.hint.show(`${this.message}\n${this.wallSummary(wallHit)}${miss ? `\n${miss}` : ''}`, [hp[0], hp[1] + 0.14, hp[2]]);
         app.log.log(`Poster abgelehnt (${this.tool.state === 'idle' ? 'Punkt A' : 'Punkt B'}): ${this.message}`
           + (wallHit ? ` · Fläche "${wallHit.label}" (${wallHit.placeable ? 'platzierbar' : 'nicht platzierbar'}), ${(wallHit.t * 100).toFixed(0)} cm, Neigung ${tilt.toFixed(0)}° (max. 15°), Quelle ${this.wallSource}` : ` · keine Fläche getroffen, Quelle ${this.wallSource}`));
       }
