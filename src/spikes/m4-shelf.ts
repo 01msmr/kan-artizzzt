@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import type { App } from '../common/app';
 import { APEX_BACK_M, coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
-import { computeSpray, SPRAY_LATEST, SPRAY_TECHNIQUES, sprayBrush, sprayTechnique } from '../common/spray';
+import { computeSpray, luminance, SPRAY_LATEST, SPRAY_TECHNIQUES, sprayBrush, sprayTechnique } from '../common/spray';
 import { CanState, CAPS, capById } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
 import { ShakeDetector } from '../core/shaking';
@@ -60,6 +60,7 @@ const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
  */
 const CAN_AXIS_TILT_DEG = 65;   // 30° + 40° um die Sprührichtung (violette Achse), davon 5° zurückgedreht, in der grün-blauen Ebene von Grün nach Blau
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
+const SHELF_REACH_M = 0.75;       // Luftwand: Regal und Marker-Wand höchstens so weit vom Nutzer (Armreichweite)
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 /** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */
 const SKETCH_COLOR = 0x4f7cff;
@@ -774,7 +775,7 @@ export class M4Shelf extends M1Placement {
     let shelfFrame: { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 };
     let wallFrame: { origin: Vec3; right: Vec3; up: Vec3; normal: Vec3 };
     if (this.wallSource === 'air' && this.airWallPlane) {
-      const radius = Math.hypot(r.center[0] - this.airCenter[0], r.center[2] - this.airCenter[1]);
+      const radius = Math.min(SHELF_REACH_M, Math.hypot(r.center[0] - this.airCenter[0], r.center[2] - this.airCenter[1]));     // Regal und Marker-Wand bleiben in Armreichweite, auch wenn die Wand weiter weg ist
       // Immer außerhalb des Posters: Der Bogen-Winkel wächst, bis Regal bzw. Marker-Wand (Halbbreite) den Abstand zur Postergrundlinie einhalten
       const azS = arcAzimuthClear(this.airCenter, this.airFwd, radius, 1, r, (6 * 0.12 + 0.1) / 2, SHELF_GAP, ARC_AZIMUTH_DEG);
       const azW = arcAzimuthClear(this.airCenter, this.airFwd, radius, -1, r, 0.25, SHELF_GAP, ARC_AZIMUTH_DEG);
@@ -1187,7 +1188,7 @@ export class M4Shelf extends M1Placement {
       const pose = xrNow ? poseFromRay(o, d, poster.rect, ppm, APEX_BACK_M) : { ax: 0, ay: 0, h: (DESKTOP_DIST + APEX_BACK_M) * ppm };
       return pose ? coneSpec(pose, cap.coneDeg, ppm) : undefined;
     };
-    const color = colorHex(held.can.colorId), brush = cap.rollSensitive ? { soft: cap.soft, grain: cap.grain } : sprayBrush(cap, dist, tick.sputter, this.sprayTech);
+    const color = colorHex(held.can.colorId), brush = cap.rollSensitive ? { soft: cap.soft, grain: cap.grain } : sprayBrush(cap, dist, tick.sputter, this.sprayTech, trig, luminance(colorHex(held.can.colorId)));
     const dwellFrames = xrNow ? 0 : DESKTOP_DWELL_FRAMES;
 
     const masks = this.stencilMasks(app, side);

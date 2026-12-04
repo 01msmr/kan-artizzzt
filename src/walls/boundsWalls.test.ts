@@ -91,19 +91,19 @@ describe('Luftwand (Stationary) und Bogen-Layout', () => {
   const head: [number, number, number] = [0.2, 1.6, 0.1];
   it('Luftwand: quer zur Blickrichtung im Abstand, Normale zum Nutzer, auf Armreichweite begrenzt', () => {
     const w = airWall(head, [0, 0.3, -1]);                                         // Höhenanteil der Blickrichtung zählt nicht
-    expect(w.origin[0]).toBeCloseTo(0.2, 6); expect(w.origin[2]).toBeCloseTo(0.1 - 0.7, 6); expect(w.origin[1]).toBeCloseTo(1.25, 6);
+    expect(w.origin[0]).toBeCloseTo(0.2, 6); expect(w.origin[2]).toBeCloseTo(0.1 - 1.0, 6);       // Standard: 1 m vor dem Nutzer expect(w.origin[1]).toBeCloseTo(1.25, 6);
     expect(w.y[2]).toBeCloseTo(1, 6);                                              // zum Nutzer (+z)
     expect(w.x[0]).toBeCloseTo(1, 6);                                              // rechts = +x beim Blick nach −z
     expect(w.placeable).toBe(true);
     expect(airWall(head, [0, 0, -1], 3).origin[2]).toBeCloseTo(0.1 - AIR_DIST_MAX, 6);
     expect(airWall(head, [0, 0, -1], 0.1).origin[2]).toBeCloseTo(0.1 - AIR_DIST_MIN, 6);
     const hit = raycastPlanes([w], head, [0, 0, -1])!;
-    expect(hit.t).toBeCloseTo(0.7, 6);
+    expect(hit.t).toBeCloseTo(1.0, 6);
   });
 
   it('Luftwand folgt der Blickrichtung (nach rechts gedreht)', () => {
     const w = airWall([0, 1.6, 0], [1, 0, 0]);                                      // Blick nach +x
-    expect(w.origin[0]).toBeCloseTo(0.7, 6);
+    expect(w.origin[0]).toBeCloseTo(1.0, 6);
     expect(w.y[0]).toBeCloseTo(-1, 6);
   });
 

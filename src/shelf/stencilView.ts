@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { INNER_MARGIN_M, stencilExtent, type StencilDef } from '../core/stencils';
+import { INNER_MARGIN_M, stencilExtent, triangleVertices, type StencilDef } from '../core/stencils';
 import type { StencilPaint } from './stencilPaint';
 
 const fillMat = () => new THREE.MeshBasicMaterial({ color: 0x90a4ae, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
@@ -15,6 +15,10 @@ function shapeOf(def: StencilDef): THREE.Shape {
   if (def.kind === 'inner') {
     const hole = new THREE.Path(); hole.absarc(0, 0, def.radiusM ?? 0.05, 0, Math.PI * 2, true);
     s.holes.push(hole);
+  } else if (def.kind === 'triangle') {
+    const [a, b, c] = triangleVertices(def.sideM ?? 0.1);
+    const hole = new THREE.Path(); hole.moveTo(a[0], a[1]); hole.lineTo(b[0], b[1]); hole.lineTo(c[0], c[1]); hole.lineTo(a[0], a[1]);
+    s.holes.push(hole);
   }
   return s;
 }
@@ -29,7 +33,7 @@ export function makeStencilMesh(def: StencilDef): THREE.Group {
   const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(p.x, p.y, 0.0005))), lineMat());
   outline.renderOrder = 21;
   g.add(fill, outline);
-  if (def.kind === 'inner') {
+  if (def.kind === 'inner' || def.kind === 'triangle') {
     const hp = shape.holes[0].getPoints(64);
     const ho = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(hp.map((p) => new THREE.Vector3(p.x, p.y, 0.0005))), lineMat());
     ho.renderOrder = 21; g.add(ho);

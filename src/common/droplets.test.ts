@@ -208,5 +208,9 @@ describe('Tröpfchen mit Schablone', () => {
     // v3 (grain ≥ 20): eigene Technik, Fläche bleibt gleich, aber feinere Partikel als v2 (mehr Teilchen bei gleicher Fläche)
     const cnt = (grain: number) => { let n = 0; for (let seed = 0; seed < 20; seed++) n += run(base({ flow: 0.1, grain, seed })).b.count; return n; };
     expect(cnt(20.6)).toBeGreaterThan(cnt(10.6) * 1.3);
+    // v4 (grain ≥ 30): noch feinere Partikel (mehr Teilchen), gleiche Farbmenge
+    const area = (grain: number) => { let a = 0, e = 0; for (let seed = 0; seed < 40; seed++) { const r = run(base({ flow: 0.5, grain, ax: 500 + 31 * seed, bx: 500 + 31 * seed, ay: 500 + 17 * seed, by: 500 + 17 * seed, seed })); a += r.st.area; e += r.st.expectedArea; } return a / e; };
+    expect(cnt(30.6)).toBeGreaterThan(cnt(20.6) * 1.3);
+    expect(Math.abs(area(30.6) - area(20.6))).toBeLessThan(0.08);                          // Fläche (Farbmenge) bleibt
   });
 });
