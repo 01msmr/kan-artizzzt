@@ -59,6 +59,28 @@ export function nearestMiss(planes: readonly PlaneData[], origin: Vec3, dir: Vec
   return best?.txt ?? 'keine Ebene schneidet den Strahl';
 }
 
+/** Normale der Ebene, die zum Punkt `toward` (z. B. Kopf) zeigt. */
+export const normalToward = (pl: PlaneData, toward: Vec3): Vec3 => (dot(sub(toward, pl.origin), pl.y) < 0 ? scale(pl.y, -1) : pl.y);
+
+/**
+ * Platzierbare Ebene, auf der ein Punkt (Controller-Spitze) am nächsten liegt: Abstand `d` entlang der zum Kopf zeigenden Normale
+ * (positiv = Spitze vor der erkannten Ebene, die Ebene liegt also zu tief), Punkt innerhalb des Polygons (+ `margin`).
+ */
+export function nearestPlaneDistance(planes: readonly PlaneData[], tip: Vec3, head: Vec3, maxD = 0.3, margin = 0.3): { plane: PlaneData; d: number } | null {
+  let best: { plane: PlaneData; d: number } | null = null;
+  for (const pl of planes) {
+    if (!pl.placeable) continue;
+    const n = normalToward(pl, head);
+    const rel = sub(tip, pl.origin);
+    const d = dot(rel, n);
+    if (Math.abs(d) > maxD || (best && Math.abs(d) >= Math.abs(best.d))) continue;
+    const px = dot(rel, pl.x), pz = dot(rel, pl.z);
+    if (!pointInPolygon(px, pz, pl.polygon) && polygonDistance(px, pz, pl.polygon) > margin) continue;
+    best = { plane: pl, d };
+  }
+  return best;
+}
+
 /** Rechteckige Fläche aus Mittelpunkt, Normale, "rechts"-Achse und Halbmaßen. */
 export function rectPlane(
   id: string, label: string, placeable: boolean,

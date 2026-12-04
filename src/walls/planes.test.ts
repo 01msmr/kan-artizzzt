@@ -91,3 +91,23 @@ describe('Randtoleranz und Diagnose', () => {
     expect(nearestMiss([wall], [0, 1, 0], [Math.sin(0.55), 0, -Math.cos(0.55)])).toMatch(/wall .*Rand \d+cm/);
   });
 });
+
+describe('nearestPlaneDistance', () => {
+  const wall = rectPlane('w', 'wall', true, [0, 1, -2], [0, 0, 1], [1, 0, 0], 2, 1.5);        // Normale zeigt zu +z (zum Nutzer)
+  it('misst die Spitze vor der erkannten Wand (positiv = Ebene zu tief)', async () => {
+    const { nearestPlaneDistance } = await import('./planes');
+    const r = nearestPlaneDistance([wall], [0.5, 1, -1.94], [0, 1.6, 0]);
+    expect(r?.d).toBeCloseTo(0.06);
+  });
+  it('negativ, wenn die Spitze hinter der Ebene liegt, und mit gedrehter Normale gleich', async () => {
+    const { nearestPlaneDistance } = await import('./planes');
+    const flipped = { ...wall, y: [0, 0, -1] as [number, number, number], x: [-1, 0, 0] as [number, number, number] };
+    expect(nearestPlaneDistance([flipped], [0, 1, -2.04], [0, 1.6, 0])?.d).toBeCloseTo(-0.04);
+  });
+  it('ignoriert gesperrte, ferne und seitlich weit entfernte Ebenen', async () => {
+    const { nearestPlaneDistance } = await import('./planes');
+    expect(nearestPlaneDistance([{ ...wall, placeable: false }], [0, 1, -1.95], [0, 1.6, 0])).toBeNull();
+    expect(nearestPlaneDistance([wall], [0, 1, -1.5], [0, 1.6, 0])).toBeNull();
+    expect(nearestPlaneDistance([wall], [5, 1, -1.95], [0, 1.6, 0])).toBeNull();
+  });
+});

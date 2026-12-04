@@ -25,7 +25,7 @@ import { StencilPaint } from '../shelf/stencilPaint';
 import { toUV } from '../core/posterMath';
 import { makeMarkerMesh, MARKER_WIDTH_M, MarkerWallView } from '../shelf/markerWallView';
 import { M1Placement } from './m1-placement';
-import { edgeDistanceM, extendedHit, maskToWall, WALL_PX_PER_M, WallLayer } from '../poster/wallLayer';
+import { edgeDistanceM, extendedHit, maskToWall, wallPxPerM, WallLayer } from '../poster/wallLayer';
 
 import {
   type Side, type Held, type HeldCap, type Pinned, type Torn, type Leaving, type Falling, CONSUMPTION, DESKTOP_DIST, DESKTOP_DWELL_FRAMES,
@@ -1169,13 +1169,14 @@ export class M4Shelf extends M1Placement {
     } else poster.paint.end(side);
 
     // Wand und Klebestreifen: außerhalb des Posters, und am Rand, wo der Kegel über das Poster hinausreicht
-    const coneW = conePx(WALL_PX_PER_M);
-    const reachM = coneW ? coneW.reach / WALL_PX_PER_M : sp.radiusM;
+    const wpm = wallPxPerM(poster.rect, poster.pxPerM);
+    const coneW = conePx(wpm);
+    const reachM = coneW ? coneW.reach / wpm : sp.radiusM;
     if (!hit || edgeDistanceM(poster.rect, hit.uv) < reachM) {
       poster.lock();                                          // Poster fest, sobald gesprüht wird (auch daneben)
       const wall = this.wallLayerFor(app, poster);
       const px = wall.px(eh.point);
-      wall.extend(side, { x: px.x, y: px.y, r: Math.max(0.6, sp.radiusM * WALL_PX_PER_M), flow, color, brush, cone: coneW, angle, aspect: cap.ovalAspect, dwellFrames, masks: coneW && masks ? masks.map((m) => maskToWall(m, poster.pxPerM)) : undefined });
+      wall.extend(side, { x: px.x, y: px.y, r: Math.max(0.6, sp.radiusM * wpm), flow, color, brush, cone: coneW, angle, aspect: cap.ovalAspect, dwellFrames, masks: coneW && masks ? masks.map((m) => maskToWall(m, poster.pxPerM, wpm)) : undefined });
     } else wall0?.end(side);
     if (!hit) { app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30); return; }
     poster.lock();
@@ -1193,7 +1194,7 @@ export class M4Shelf extends M1Placement {
   private wallLayerFor(app: App, poster: PlacedPoster): WallLayer {
     let w = this.wallLayers.get(poster);
     if (!w) {
-      w = new WallLayer(app.renderer, poster.rect);
+      w = new WallLayer(app.renderer, poster.rect, wallPxPerM(poster.rect, poster.pxPerM));
       this.sceneRef.add(w.group);
       poster.paintTapes(w.texture, w.ext.width, w.ext.height);
       this.wallLayers.set(poster, w);

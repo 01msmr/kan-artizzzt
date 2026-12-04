@@ -12,7 +12,9 @@ Stand: 2026-12-04. Gilt für `#m4` (die App). Quest Touch Plus, Rechtshänder-St
 ## 1. Wand und Poster
 
 **Wände** (Quelle wählt die App selbst, das Log nennt sie; Menü „Wand" erzwingt eine):
-- **AR (Passthrough, Startseite: „Mixed Reality“):** erkannte Raumebenen der Quest; nur Flächen mit Label „wall" sind platzierbar (Fenster, Bilder, Boden, Decke werden abgelehnt).
+- **AR (Passthrough, Startseite: „Mixed Reality“):** erkannte Raumebenen der Quest; platzierbar sind senkrechte Flächen (Label „wall", „wall art", „other" oder ohne Label). Fenster, Türen, Möbel, Boden, Decke werden abgelehnt. Bei Ablehnung steht der Grund als Text im Raum. Die erkannten Ebenen erscheinen als Umriss (grün = platzierbar).
+  - **Wand sitzt zu tief/zu hoch?** Controller-Spitze direkt an die echte Wand halten und **Stick drücken** (solange kein Poster hängt): Die erkannte Ebene wird dorthin verschoben. Der Versatz gilt für alle Wände und wird gemerkt (max. 25 cm).
+  - **Ohne erkannte Wände** (Raum nicht eingerichtet): nach 8 s eine per Berührung gesetzte Wand, sonst eine Luftwand mit Griff.
 - **VR:** erkannte Ebenen, sonst die **Roomscale-Begrenzung** als Startpunkt, sonst durch **Berühren** gesetzte Wand, sonst ein fester virtueller Raum.
   - **Abgleich:** Controller-Spitze an die **echte Wand** halten und **Stick drücken** (nur beim Platzieren, bevor ein Poster hängt). Der Abgleich wird je Begrenzung gespeichert.
   - **Stationary-Begrenzung** (kleiner fester Kreis, < 4 m²): **Luftwand** 1 m vor dir (Raster sichtbar). **Griff:** die orange Kapsel rechts an der Wand mit **Grip** fassen und vor/zurück ziehen (50–160 cm, nur solange kein Poster hängt). Stick-Klick mit der Spitze setzt Abstand und Richtung ebenfalls neu.
@@ -61,7 +63,7 @@ Bei einem **bemalten** Poster (oder mit Vorzeichnung) zieht der Grip an einer **
 
 | Taste | Wirkung |
 |---|---|
-| **Wischen** (freie Hand in der Luft, ≥ 20 cm vom Poster, ohne Trigger/Grip) | nach links: Rückgängig · nach rechts: Wiederholen |
+| **Wischen** (freie Hand in der Luft, ≥ 12 cm vom Poster, ohne Trigger/Grip) | nach links: Rückgängig · nach rechts: Wiederholen |
 | **A** (rechts) | Rückgängig (Strich samt Drips; bis zu 24 Schritte; Skizze läuft in derselben Zeitleiste) |
 | Stick-Klick rechts | Wiederholen |
 | Stick nach oben (rechts) | Poster in die Galerie speichern (auch automatisch beim Entfernen eines bemalten Posters) |
