@@ -77,3 +77,17 @@ describe('virtualRoom', () => {
     }
   });
 });
+
+describe('Randtoleranz und Diagnose', () => {
+  const wall = rectPlane('w', 'wall', true, [0, 1, -2], [0, 0, 1], [1, 0, 0], 1, 1);
+  it('trifft knapp neben dem Rand nur mit Toleranz', async () => {
+    const { raycastPlanes } = await import('./planes');
+    const dir: [number, number, number] = [Math.sin(0.55), 0, -Math.cos(0.55)];   // trifft bei x≈1.26
+    expect(raycastPlanes([wall], [0, 1, 0], dir)).toBeNull();
+    expect(raycastPlanes([wall], [0, 1, 0], dir, 0.3)).not.toBeNull();
+  });
+  it('nearestMiss nennt Label und Randabstand', async () => {
+    const { nearestMiss } = await import('./planes');
+    expect(nearestMiss([wall], [0, 1, 0], [Math.sin(0.55), 0, -Math.cos(0.55)])).toMatch(/wall .*Rand \d+cm/);
+  });
+});
