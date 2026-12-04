@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { applyKey, KEY_IDS, nameKeyFields, KEY_SIZE, KEY_PITCH } from './nameKeys';
 
 describe('Namens-Tastatur', () => {
-  it('hat 36 Zeichen plus Löschen und OK, alle Ids eindeutig', () => {
+  it('hat 36 Zeichen plus Löschen und OK in QWERTZ-Reihen, alle Ids eindeutig', () => {
     expect(KEY_IDS.length).toBe(38);
     expect(new Set(KEY_IDS).size).toBe(38);
+    expect(KEY_IDS.slice(10, 20).join('')).toBe('qwertzuiop');
   });
   it('Tasten überlappen sich nicht und liegen über den Feldern', () => {
     const f = nameKeyFields();

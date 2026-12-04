@@ -255,10 +255,11 @@ export class MarkerWallView {
   private draw(f: MarkerField, canvas: HTMLCanvasElement): void {
     const g = canvas.getContext('2d')!, S = canvas.width, c = S / 2;
     g.clearRect(0, 0, S, S);
-    g.fillStyle = '#f2ede0'; g.beginPath(); g.roundRect(0, 0, S, S, S * 0.08); g.fill();
+    const key = isKeyId(f.def.id);
+    g.fillStyle = key ? '#3b4249' : '#f2ede0'; g.beginPath(); g.roundRect(0, 0, S, S, S * (key ? 0.16 : 0.08)); g.fill();
     // Schablone: Beschriftung und Symbol blass, damit die Tinte darüber sichtbar bleibt
-    g.fillStyle = 'rgba(40,50,56,0.55)'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (isKeyId(f.def.id)) { g.font = `bold ${S * 0.6}px system-ui, sans-serif`; g.fillText(f.def.label.length > 1 ? f.def.label : f.def.label.toUpperCase(), c, c + S * 0.03); }
+    g.fillStyle = key ? 'rgba(245,245,245,0.92)' : 'rgba(40,50,56,0.55)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (isKeyId(f.def.id)) { g.font = `${S * 0.55}px system-ui, sans-serif`; g.fillText(f.def.label, c, c + S * 0.03); }
     else {
       g.font = `bold ${S * 0.42}px system-ui, sans-serif`; g.fillText(SYMBOLS[f.def.id] ?? '•', c, c - S * 0.08);
       g.font = `bold ${S * 0.13}px system-ui, sans-serif`; g.fillText(f.def.label, c, S * 0.86);
