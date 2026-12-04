@@ -20,7 +20,7 @@ async function request<T>(a: string, params: Record<string, string>, init?: Requ
   let res: Response;
   try { res = await fetch(apiUrl() + qs({ a, ...params }), init); }
   catch { throw new CloudError('Galerie-Server nicht erreichbar'); }
-  let body: any = null;
+  let body: { error?: string } | null = null;
   try { body = await res.json(); } catch { /* keine JSON-Antwort */ }
   if (!res.ok) throw new CloudError(body?.error ?? `Fehler ${res.status}`, res.status);
   return body as T;
@@ -29,19 +29,33 @@ async function request<T>(a: string, params: Record<string, string>, init?: Requ
 export interface CloudMeta extends PosterMeta { hasSketch?: boolean; hasFinal?: boolean; bytes?: number }
 export interface CloudList { name: string; posters: CloudMeta[]; count: number; max: number }
 
-type Handler = (detail?: any) => void;
-const handlers = new Map<string, Set<Handler>>();
-const emit = (ev: string, detail?: any): void => { for (const h of handlers.get(ev) ?? []) try { h(detail); } catch { /* Zuhörer dürfen nichts kaputt machen */ } };
+/** Ereignisse der Galerie und ihre Nutzdaten. */
+export interface CloudEvents {
+  /** Poster lokal gespeichert, aber das Gerät hat noch keinen Namen. */
+  needName: PosterRecord;
+  /** Poster liegt jetzt auf dem Server; `count` = Poster in dieser Galerie. */
+  uploaded: { name: string; rec: PosterRecord; count: number };
+  error: unknown;
+  /** Name dieses Geräts gesetzt. */
+  named: string;
+  /** Fortschritt beim Nachladen lokaler Poster. */
+  progress: { done: number; total: number };
+}
+type Handler<E extends keyof CloudEvents> = (detail: CloudEvents[E]) => void;
+const handlers = new Map<keyof CloudEvents, Set<Handler<never>>>();
+function emit<E extends keyof CloudEvents>(ev: E, detail: CloudEvents[E]): void {
+  for (const h of handlers.get(ev) ?? []) try { (h as Handler<E>)(detail); } catch { /* Zuhörer dürfen nichts kaputt machen */ }
+}
 
 const read = <T>(k: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(k) ?? 'null') ?? fallback; } catch { return fallback; } };
 const write = (k: string, v: unknown): void => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ohne Speicher weiter */ } };
 
 export const cloud = {
-  /** Ereignisse: needName (Poster gespeichert, aber noch kein Name), uploaded, error, named (Name gesetzt), full (Grenze erreicht, ältestes wurde ersetzt). */
-  on(ev: 'needName' | 'uploaded' | 'error' | 'named' | 'progress', h: Handler): () => void {
+  /** Auf ein Ereignis (siehe CloudEvents) hören; gibt die Abmelde-Funktion zurück. */
+  on<E extends keyof CloudEvents>(ev: E, h: Handler<E>): () => void {
     if (!handlers.has(ev)) handlers.set(ev, new Set());
-    handlers.get(ev)!.add(h);
-    return () => handlers.get(ev)!.delete(h);
+    handlers.get(ev)!.add(h as Handler<never>);
+    return () => handlers.get(ev)!.delete(h as Handler<never>);
   },
 
   /** Der Name dieses Geräts (oder null). */

@@ -1,6 +1,6 @@
 # Bedienung
 
-Stand: 2026-11-30. Gilt für `#m4` (die App). Quest Touch Plus, Rechtshänder-Standard. Begriffe: **Grip** = seitliche Greiftaste (Mittelfinger), **Trigger** = Zeigefinger,
+Stand: 2026-12-04. Gilt für `#m4` (die App). Quest Touch Plus, Rechtshänder-Standard. Begriffe: **Grip** = seitliche Greiftaste (Mittelfinger), **Trigger** = Zeigefinger,
 **Daumenstick** = Thumbstick, **Spitze** = Controller-Spitze (Ursprung des Zielstrahls).
 
 ## Grundprinzip
@@ -12,11 +12,11 @@ Stand: 2026-11-30. Gilt für `#m4` (die App). Quest Touch Plus, Rechtshänder-St
 ## 1. Wand und Poster
 
 **Wände** (Quelle wählt die App selbst, das Log nennt sie; Menü „Wand" erzwingt eine):
-- **AR (Passthrough):** erkannte Raumebenen der Quest; nur Flächen mit Label „wall" sind platzierbar (Fenster, Bilder, Boden, Decke werden abgelehnt).
+- **AR (Passthrough, Startseite: „Mixed Reality“):** erkannte Raumebenen der Quest; nur Flächen mit Label „wall" sind platzierbar (Fenster, Bilder, Boden, Decke werden abgelehnt).
 - **VR:** erkannte Ebenen, sonst die **Roomscale-Begrenzung** als Startpunkt, sonst durch **Berühren** gesetzte Wand, sonst ein fester virtueller Raum.
   - **Abgleich:** Controller-Spitze an die **echte Wand** halten und **Stick drücken** (nur beim Platzieren, bevor ein Poster hängt). Der Abgleich wird je Begrenzung gespeichert.
-  - **Stationary-Begrenzung** (kleiner fester Kreis, < 4 m²): **Luftwand** 70 cm vor dir (Raster sichtbar). Stick-Klick mit der Spitze setzt Abstand und Richtung neu (40–90 cm).
-    Regal steht dann 55° rechts, Marker-Wand 55° links im Bogen um dich.
+  - **Stationary-Begrenzung** (kleiner fester Kreis, < 4 m²): **Luftwand** 1 m vor dir (Raster sichtbar). **Griff:** die orange Kapsel rechts an der Wand mit **Grip** fassen und vor/zurück ziehen (50–160 cm, nur solange kein Poster hängt). Stick-Klick mit der Spitze setzt Abstand und Richtung ebenfalls neu.
+    Regal steht dann 55° rechts, Marker-Wand 55° links im Bogen um dich, höchstens 75 cm entfernt (Armreichweite).
 
 **Poster aufhängen:** mit dem Strahl auf die Wand zielen, **Trigger** für den ersten Punkt (links oben), **Trigger** für den zweiten (rechts unten). Es entsteht das Rechteck mit vier Klebestreifen.
 - **B** (vor dem Aufhängen): Seitenverhältnis wechseln · **Grip:** Platzieren abbrechen.
@@ -28,14 +28,15 @@ Stand: 2026-11-30. Gilt für `#m4` (die App). Quest Touch Plus, Rechtshänder-St
 | Aktion | Bedienung |
 |---|---|
 | Dose nehmen | Grip an einer Dose im Regal halten (Hand in Reichweite). Eine Dose zur Zeit: greift die andere Hand eine Dose, geht die erste zurück ins Regal |
-| Schütteln | Controller kräftig schütteln (rasselt); ungeschüttelt spuckt die Dose |
+| Schütteln | Controller kräftig schütteln (rasselt), **mindestens 8 s** für volle Qualität; die Qualität wächst linear (4 s = 50 %), der Rest spuckt. Ungemischt rasselt die Dose schon bei leichter Bewegung leise; beim Sprühen mit schlechter Mischung kommt ein Hinweiston mit der Restzeit |
 | Sprühen | **Trigger** (analog: Druck = Menge). Die Dose steht aufrecht in der Hand, die Düse zeigt nach vorn, der Strahl beginnt an der Düse |
 | Kopf wechseln | Daumenstick links/rechts (an der Dosen-Hand). Oder: freie Hand greift einen Kopf auf dem Tablett, hält ihn an die Düse |
 | Dose loslassen | Grip loslassen: am Regal einrasten, in den **Eimer** (Boden), sonst fällt sie. Leere Dosen gehören in den Eimer |
 
 - Dosen haben **400 ml**, gehen leer (Druck lässt nach, dann nur Treibgas). Die **Schutzkappe** sitzt nur auf neuen Dosen im Regal; nach dem ersten Nehmen bleibt sie ab. Die **Düse** trägt Farbreste.
 - Köpfe: Skinny (fein), Standard, Fat (breit), Soft, Fan (Fächer; Controller-Roll dreht den Fächer). Zu viel Farbe an einer Stelle läuft als **Drip** nach unten.
-- Sprühen ist **echtes Tröpfchenspray**: Abstand, Winkel zur Wand (flach = längliche Spur) und Bewegung zählen; schnelle Striche sind dünner, langsame dichter.
+- Während des Sprühens zeigt ein **Sprühnebel-Kegel** von der Düse zur Wand die Dichte (Tastendruck × Mischung).
+- Sprühen ist **echtes Tröpfchenspray** (Technik v4, im Menü „Sprühtechnik“ wählbar): Abstand, Winkel zur Wand (flach = längliche Spur) und Bewegung zählen; schnelle Striche sind dünner, langsame dichter.
 
 ## 3. Freie Hand: Marker und Schablonen
 
@@ -43,7 +44,7 @@ Stand: 2026-11-30. Gilt für `#m4` (die App). Quest Touch Plus, Rechtshänder-St
 - **Marker-Wand** (links vom Poster): **Felder** ausfüllen, bis sie auslösen: *Zurück* und *Weiter* bei 40 %, *Speichern* bei 80 %. **Skalen** unter den Feldern (Marker waagerecht darüberziehen, Übernahme beim Absetzen): *Ton*, *Verbrauch* (Spaß/echt/Test), *Vorrat* (unbegrenzt/knapp), *Skizze* (aus/sichtbar).
 - **Auf dem Poster:** **Vorzeichnung** in Skizzenblau auf einer Ebene **unter** der Farbe. Sprühfarbe deckt sie; sie kommt nicht in den Export, ist aber in der Galerie mitgespeichert.
 
-**Schablonen** (Daumenstick der freien Hand wechselt rotierend; zuletzt „keine" = Marker): gerade Kante, **Außenradius** (Scheibe) und **Innenradius** (Platte mit Loch) in eng/mittel/groß (5/15/40 cm).
+**Schablonen** (Daumenstick der freien Hand wechselt rotierend; zuletzt „keine" = Marker): gerade Kante, **Außenradius** (Scheibe) und **Innenradius** (Platte mit Loch) in eng/mittel/groß (5/15/32 cm) sowie **Dreieck** (Platte mit Dreiecksloch) klein/groß (10/24 cm Seitenlänge).
 - Die Schablone hängt an der **Spitze**, parallel zur Wand; der **Controller-Roll** dreht sie. Dicht an der Wand scharfe Kante, mit Abstand weicher Rand.
 - **Trigger an der Wand** (Spitze < 2 cm vor dem Poster, ruhig) **heftet an** (grüner Rand zeigt es). **Trigger in der Luft** = Marker, solange gedrückt. **Grip** auf einer angehefteten Schablone nimmt sie ab. Höchstens 6 angeheftet.
 - Fan-Kopf und Vorzeichnung werden noch nicht maskiert.
@@ -60,12 +61,13 @@ Bei einem **bemalten** Poster (oder mit Vorzeichnung) zieht der Grip an einer **
 
 | Taste | Wirkung |
 |---|---|
+| **Wischen** (freie Hand in der Luft, ≥ 20 cm vom Poster, ohne Trigger/Grip) | nach links: Rückgängig · nach rechts: Wiederholen |
 | **A** (rechts) | Rückgängig (Strich samt Drips; bis zu 24 Schritte; Skizze läuft in derselben Zeitleiste) |
 | Stick-Klick rechts | Wiederholen |
 | Stick nach oben (rechts) | Poster in die Galerie speichern (auch automatisch beim Entfernen eines bemalten Posters) |
 | Feld *Speichern* (Marker-Wand) | wie oben |
 
-Galerie: `#gallery` (Vorschau, PNG-Download ohne Vorzeichnung, Löschen, Wiederaufhängen mit `#m4?restore=<id>`).
+Galerie: `#gallery` (Vorschau, PNG-Download ohne Vorzeichnung, Löschen, Wiederaufhängen mit `#m4?restore=<id>`). Im Netz: Name `name-1234` anlegen (VR: **Tastatur** über der Marker-Wand mit der Markerspitze antippen, ⌫ löscht, OK legt an), dann wird jedes gespeicherte Poster automatisch hochgeladen; Einzelheiten in [GALERIE.md](GALERIE.md).
 
 ## 6. Menü und Ton
 

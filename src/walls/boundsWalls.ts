@@ -1,4 +1,4 @@
-import { add, cross, dot, normalize, scale, sub, type Vec3 } from '../core/vec';
+import { cross, dot, normalize, scale, sub, type Vec3 } from '../core/vec';
 import { pointInPolygon, rectPlane, type PlaneData } from './planes';
 
 /**
@@ -199,4 +199,3 @@ export function arcAzimuthClear(center: readonly [number, number], fwd: Vec3, ra
   }
   return 120;
 }
-void add;
