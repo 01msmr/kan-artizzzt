@@ -1,8 +1,16 @@
 import type { Vec3 } from '../core/vec';
 import { raycastPlanes, type PlaneData, type WallProvider } from './planes';
 
-/** Labels der Quest-Raumerkennung, auf denen man Poster aufhängen darf. Fenster, Bilder, Türen usw. nicht. */
-export const PLACEABLE_LABELS = new Set(['wall']);
+/**
+ * Labels der Quest-Raumerkennung, auf denen man KEIN Poster aufhängen darf (Möbel, Öffnungen, Boden/Decke). Alles andere an einer senkrechten
+ * Ebene gilt als Wand, auch "wall art", "other" oder fehlende Labels: Die Raumerkennung beschriftet echte Wände oft ungenau.
+ */
+export const BLOCKED_LABELS = new Set(['floor', 'ceiling', 'table', 'couch', 'door frame', 'window frame', 'window', 'door', 'storage', 'bed', 'screen', 'lamp', 'plant', 'horizontal']);
+
+/** Platzierbar = senkrechte Ebene (Normale ~ waagerecht) mit einem Label, das nicht gesperrt ist. */
+export function isPlaceable(label: string, normalY: number): boolean {
+  return !BLOCKED_LABELS.has(label) && Math.abs(normalY) < 0.5;
+}
 
 /**
  * Wand-Quelle für Mixed Reality: übernimmt die von WebXR erkannten Ebenen (`frame.detectedPlanes`).
@@ -25,7 +33,7 @@ export class MrWallProvider implements WallProvider {
         let id = this.ids.get(p);
         if (!id) { id = `plane-${++this.counter}`; this.ids.set(p, id); }
         out.push({
-          id, label, placeable: PLACEABLE_LABELS.has(label),
+          id, label, placeable: isPlaceable(label, m[5]),
           origin: [m[12], m[13], m[14]] as Vec3,
           x: [m[0], m[1], m[2]] as Vec3,
           y: [m[4], m[5], m[6]] as Vec3,
