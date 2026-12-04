@@ -186,6 +186,8 @@ export class App {
 
   /** Für die Startseite: VR-Session direkt starten (muss aus einer Nutzergeste kommen). */
   enterVr(): Promise<void> { return this.enter('immersive-vr'); }
+  /** Mixed Reality: Passthrough, echte Wände aus der Raumerkennung der Quest (plane-detection). */
+  enterAr(): Promise<void> { return this.enter('immersive-ar'); }
 
   private async enter(mode: 'immersive-ar' | 'immersive-vr'): Promise<void> {
     this.sfx.resume();               // Klick = Nutzergeste

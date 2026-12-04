@@ -171,7 +171,7 @@ export class M1Placement implements Spike {
   }
 
   /** Kopfpose (Welt) für Luftwand und Berührungen. */
-  private head(app: App): { pos: Vec3; fwd: Vec3 } {
+  protected head(app: App): { pos: Vec3; fwd: Vec3 } {
     const cam = app.renderer.xr.getCamera(); cam.updateMatrixWorld();
     const m = cam.matrixWorld;
     return { pos: [m.elements[12], m.elements[13], m.elements[14]], fwd: [-m.elements[8], -m.elements[9], -m.elements[10]] };
