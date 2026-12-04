@@ -3,9 +3,11 @@ import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerM
 import type { App } from '../common/app';
 import { APEX_BACK_M, coneSpec, poseFromRay, type ConeSpec } from '../common/cone';
 import { computeSpray, luminance, SPRAY_LATEST, SPRAY_TECHNIQUES, sprayBrush, sprayTechnique } from '../common/spray';
-import { CanState, CAPS, capById } from '../core/cans';
+import { CanState, CAPS, capById, SHAKE_FULL_S } from '../core/cans';
 import { rayPlane } from '../core/posterMath';
 import { ShakeDetector } from '../core/shaking';
+import { SwipeDetector } from '../core/swipe';
+import { SprayPlume } from '../shelf/sprayPlume';
 import { WallShelf, type CanSlot } from '../core/shelf';
 import { distance, type Vec3 } from '../core/vec';
 import palette from '../data/palette.json';
@@ -61,6 +63,8 @@ const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
 const CAN_AXIS_TILT_DEG = 65;   // 30° + 40° um die Sprührichtung (violette Achse), davon 5° zurückgedreht, in der grün-blauen Ebene von Grün nach Blau
 const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, obere Dosenreihe liegt dann auf ca. 1,45 m
 const SHELF_REACH_M = 0.75;       // Luftwand: Regal und Marker-Wand höchstens so weit vom Nutzer (Armreichweite)
+const SWIPE_MIN_WALL_DIST = 0.2;   // Wisch-Geste (Rückgängig/Wiederholen) zählt nur in der Luft, nicht beim Führen einer Schablone an der Wand
+const PLUME_FREE_LENGTH_M = 0.6;   // Sprühnebel ohne Wand im Strahl: so lang wird er gezeichnet
 const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 /** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */
 const SKETCH_COLOR = 0x4f7cff;
@@ -140,6 +144,9 @@ export class M4Shelf extends M1Placement {
   torn: Torn | null = null;
   leaving: Leaving | null = null;
   private markerMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
+  private plume: Record<Side, SprayPlume | null> = { left: null, right: null };
+  private swipe: Record<Side, SwipeDetector> = { left: new SwipeDetector(), right: new SwipeDetector() };
+  private shakeHintT: Record<Side, number> = { left: 0, right: 0 };
   private markerLast: Record<Side, V2 | null> = { left: null, right: null };
   /** Taste, die diese Hand gerade gedrückt hält (löst erst wieder aus, wenn die Hand die Taste verlassen hat). */
   private keyDown: Record<Side, string | null> = { left: null, right: null };
@@ -345,7 +352,7 @@ export class M4Shelf extends M1Placement {
     return false;
   }
 
-  private endPaintHands(): void { for (const s of ['left', 'right'] as Side[]) this.poster?.paint.end(s); }
+  private endPaintHands(): void { for (const s of ["left", "right"] as Side[]) { this.poster?.paint.end(s); this.plume[s]?.hide(); } }
 
   /** Leere Hand = dicker Marker: zeichnet nur auf den Feldern der Marker-Wand. */
   private markerStep(app: App, side: Side, active = true): void {
@@ -646,10 +653,25 @@ export class M4Shelf extends M1Placement {
   /** Die aktive Sprühhand (XR) hat keine Schablonen. */
   private noStencils(side: Side): boolean { return this.sceneRef !== undefined && (this.activeSide === side || this.markerHeld[side]); }
 
+  /** Wisch-Geste der freien Hand in der Luft (mind. 20 cm vom Poster, ohne Trigger): nach links = Rückgängig, nach rechts = Wiederholen. */
+  private swipeStep(app: App, side: Side, dt: number, h: ReturnType<M4Shelf['hand']>): void {
+    const poster = this.poster;
+    if (!poster || !app.renderer.xr.isPresenting || !h.valid || this.torn || this.leaving) { this.swipe[side].reset(); return; }
+    const p = tup(h.gripPos), r = poster.rect;
+    const off = (p[0] - r.center[0]) * r.normal[0] + (p[1] - r.center[1]) * r.normal[1] + (p[2] - r.center[2]) * r.normal[2];
+    if (h.held('trigger') || h.held('squeeze') || Math.abs(off) < SWIPE_MIN_WALL_DIST) { this.swipe[side].reset(); return; }
+    const hd = this.head(app), n = Math.hypot(hd.fwd[0], hd.fwd[2]) || 1;
+    const dir = this.swipe[side].push(p, dt, [-hd.fwd[2] / n, 0, hd.fwd[0] / n]);
+    if (dir === 0) return;
+    const ok = dir < 0 ? poster.paint.undo() : poster.paint.redo();
+    if (ok) { app.sfx.once('tick', p); app.input.pulse(h, 0.35, 30); app.log.log(dir < 0 ? 'Wisch links: Rückgängig' : 'Wisch rechts: Wiederholen'); }
+  }
+
   private freeHandStep(app: App, side: Side, dt: number): void {
     const h = this.hand(app, side);
     const xr = app.renderer.xr.isPresenting;
     const none = xr && this.noStencils(side);
+    this.swipeStep(app, side, dt, h);
     // Auswahl wechseln
     if (!none && Math.abs(h.stickX) > STENCIL_STICK) {
       if (!this.stencilLatch[side]) { this.stencilLatch[side] = true; this.cycleStencil(app, h.stickX > 0 ? 1 : -1, side); }
@@ -821,6 +843,7 @@ export class M4Shelf extends M1Placement {
     for (const side of ['left', 'right'] as Side[]) {
       const h = this.held[side];
       if (h) { h.mesh.removeFromParent(); this.held[side] = null; }
+      this.plume[side]?.hide();
       this.poster?.paint.end(side);
     }
     for (const side of ['left', 'right'] as Side[]) { this.heldCap[side]?.mesh.removeFromParent(); this.heldCap[side] = null; }
@@ -1005,7 +1028,7 @@ export class M4Shelf extends M1Placement {
           app.sfx.once('grab', this.view!.toWorld(cand.pos));
         }
       }
-      if (!held) { poster.paint.end(side); this.freeHandStep(app, side, dt); return; }
+      if (!held) { poster.paint.end(side); this.plume[side]?.hide(); this.freeHandStep(app, side, dt); return; }
     }
 
     // --- Dose folgt der Hand ---
@@ -1027,7 +1050,11 @@ export class M4Shelf extends M1Placement {
       held.can.shake(held.accel, sdt);
       // Rasseln: Intensität aus der Beschleunigung, Klang nach Füllstand (leer: hell und klingend)
       if (held.accel > 4) app.input.pulse(h, 0.25 + 0.6 * Math.min(1, (held.accel - 4) / 16), 30);   // Rumble im Takt des Schüttelns
-      app.sfx.rattle(side, held.accel > 4 ? { intensity: Math.min(1, (held.accel - 4) / 16), fill: held.can.fraction, pos: [held.pos.x, held.pos.y, held.pos.z] } : null);
+      // Ungemischte Dose rasselt schon bei leichter Bewegung leise (die Mischkugel), je ungemischter, desto deutlicher
+      const shakeI = held.accel > 4 ? Math.min(1, (held.accel - 4) / 16) : 0;
+      const loose = held.accel > 1.5 && held.can.quality < 0.95 ? 0.3 * (1 - held.can.quality) * Math.min(1, held.accel / 4) : 0;
+      const rattleI = Math.max(shakeI, loose);
+      app.sfx.rattle(side, rattleI > 0 ? { intensity: rattleI, fill: held.can.fraction, pos: [held.pos.x, held.pos.y, held.pos.z] } : null);
     } else if (!xr && pt) {
       const n = this.view!.frame.normal;
       held.pos.set(pt[0] + n[0] * 0.08, pt[1] + n[1] * 0.08, pt[2] + n[2] * 0.08);
@@ -1141,11 +1168,19 @@ export class M4Shelf extends M1Placement {
   }
 
   private spray(app: App, side: Side, dt: number, poster: PlacedPoster, h: ReturnType<M4Shelf['hand']>): void {
-    if (this.torn || this.leaving) { poster.paint.end(side); app.sfx.spray(side, null); return; }
+    if (this.torn || this.leaving) { poster.paint.end(side); app.sfx.spray(side, null); this.plume[side]?.hide(); return; }
     const held = this.held[side]!;
     const trig = h.valid ? h.trigger : 0;
     const tick = held.can.spray(trig, dt, { consumptionScale: CONSUMPTION[this.consumptionIdx].v });
     if (trig > 0.05 && tick.flow <= 0) { app.input.pulse(h, 0.05, 20); } // leer: nur Zischen
+    // Schütteln-Hinweis: Wer mit schlecht gemischter Dose sprüht, hört einen Hinweiston (höchstens alle 4 s) und liest, wie lange noch
+    this.shakeHintT[side] -= dt;
+    if (trig > 0.3 && !held.can.empty && held.can.quality < 0.6 && this.shakeHintT[side] <= 0) {
+      this.shakeHintT[side] = 4;
+      const left = (1 - held.can.quality) * SHAKE_FULL_S;
+      app.sfx.once('reject', tup(app.renderer.xr.isPresenting ? held.noz : h.origin));
+      app.log.log(`Dose schütteln: noch ca. ${left.toFixed(0)} s hartes Schütteln für volle Qualität (mindestens ${SHAKE_FULL_S} s)`);
+    }
 
     // Zischen: Lautstärke folgt Druck und Durchmischung, Klang dem Kopf. Leer: nur Treibgas (luftig, leise). Wenig Druck/ungeschüttelt: Spucken.
     if (trig > 0.05) {
@@ -1154,11 +1189,12 @@ export class M4Shelf extends M1Placement {
       app.sfx.spray(side, { level: air ? trig : tick.flow, freq: snd.freq, q: snd.q, gain: snd.gain, sputter: air ? 0 : tick.sputter, air, pos: tup(app.renderer.xr.isPresenting ? held.noz : h.origin) });
     } else app.sfx.spray(side, null);
 
-    if (trig < 0.05 || tick.flow <= 0) { poster.paint.end(side); return; }
+    if (trig < 0.05 || tick.flow <= 0) { poster.paint.end(side); this.plume[side]?.hide(); return; }
 
     const xrNow = app.renderer.xr.isPresenting;
     const o = xrNow ? tup(held.noz) : tup(h.origin), d = xrNow ? tup(held.ndir) : tup(h.dir);      // XR: Strahl aus der Düsenöffnung entlang der Düse
     const eh = extendedHit(poster.rect, o, d);                                                       // Poster samt Rand (Wandschicht)
+    this.updatePlume(app, side, dt, o, d, eh ? eh.t : PLUME_FREE_LENGTH_M, capById(held.can.capId).coneDeg, tick.flow, colorHex(held.can.colorId));
     const wall0 = this.wallLayers.get(poster);
     if (!eh) { poster.paint.end(side); wall0?.end(side); return; }
     const hit = poster.intersect(o, d);
@@ -1213,6 +1249,14 @@ export class M4Shelf extends M1Placement {
     if (!hit) { app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30); return; }
     poster.lock();
     app.input.pulse(h, (0.12 + 0.3 * trig) * Math.min(1, factor), 30);
+  }
+
+  /** Sprühnebel (Kegel mit Farbnebel) von der Düse bis zur Wand, Dichte = Strahlstärke (Tastendruck · Mischung). */
+  private updatePlume(app: App, side: Side, dt: number, o: Vec3, d: Vec3, length: number, coneDeg: number, strength: number, color: string): void {
+    let p = this.plume[side];
+    if (!p) { p = new SprayPlume(); this.sceneRef.add(p.mesh); this.plume[side] = p; }
+    p.update(dt, new THREE.Vector3(o[0], o[1], o[2]), new THREE.Vector3(d[0], d[1], d[2]), length, (coneDeg * Math.PI) / 360, strength, color);
+    void app;
   }
 
   /** Wandschicht des Posters (entsteht beim ersten Sprühen am Rand oder daneben). */

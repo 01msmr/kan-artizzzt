@@ -46,6 +46,9 @@ export interface SprayTick {
   empty: boolean;
 }
 
+/** So lange (Sekunden, volle Intensität) muss eine Dose geschüttelt werden, um voll durchmischt zu sein. */
+export const SHAKE_FULL_S = 8;
+
 export class CanState {
   /** Wie gut die Dose durchgemischt ist (0..1). */
   shaken: number;
@@ -66,19 +69,18 @@ export class CanState {
   /** Farbreste an der Düse (0..1): wächst mit der gesprühten Menge, nach ca. 8 ml deckend. */
   get residue(): number { return Math.min(1, Math.max(0, (CAN_CAPACITY_ML - this.volumeMl) / 8)); }
 
-  /** Controller-Beschleunigung (m/s²) → Durchmischung. Hartes Schütteln füllt in ~1,3 s. */
+  /** Controller-Beschleunigung (m/s²) → Durchmischung. Für ein gutes Ergebnis muss mindestens SHAKE_FULL_S (8 s) hart geschüttelt werden. */
   shake(accelMps2: number, dt: number): void {
     const intensity = Math.min(1, Math.max(0, (accelMps2 - 4) / 16));
-    this.shaken = Math.min(1, this.shaken + intensity * dt * 0.4);       // hartes Schütteln: ~2,5 s bis voll
+    this.shaken = Math.min(1, this.shaken + intensity * dt / SHAKE_FULL_S);
   }
 
   /**
-   * Qualität der Mischung (0..1): hyperbolisch in `shaken`, die ersten Sekunden bringen am meisten, danach nimmt der Gewinn je Sekunde ab
-   * (q = s·(1+K)/(s+K), K = 0,4: nach 25 % Schüttelzeit ca. 54 %, nach 50 % ca. 78 %, nach 75 % ca. 91 %).
+   * Qualität der Mischung (0..1): linear in der Schüttelzeit. Unter SHAKE_FULL_S Sekunden fehlt die Qualität linear: Mangel = (8 − t) / 8
+   * (4 s hart geschüttelt = Qualität 0,5).
    */
   static quality(shaken: number): number {
-    const K = 0.4, s = Math.min(1, Math.max(0, shaken));
-    return (s * (1 + K)) / (s + K);
+    return Math.min(1, Math.max(0, shaken));
   }
   get quality(): number { return CanState.quality(this.shaken); }
 
@@ -96,8 +98,8 @@ export class CanState {
     const f = this.fraction;
     const pressure = f >= LOW_PRESSURE_FRACTION ? 1 : 0.2 + 0.8 * (f / LOW_PRESSURE_FRACTION);
     const q = this.quality;
-    const mix = 0.55 + 0.45 * q;
-    const sputter = f < LOW_PRESSURE_FRACTION ? 0.7 : (1 - q) * (1 - q);      // Spucken: ungeschüttelt stark, nach langem Schütteln kaum noch; fast leer: stark
+    const mix = 0.4 + 0.6 * q;                                                  // ungeschüttelt nur 40 % Fluss
+    const sputter = f < LOW_PRESSURE_FRACTION ? 0.7 : 1 - q;                    // Spucken linear im Mangel an Schütteln; fast leer: stark
     return {
       flow: Math.min(1, trigger * pressure * mix),
       consumedMl: consumed,

@@ -63,10 +63,10 @@ describe('CanState Druck und Schütteln', () => {
   it('ungeschüttelt: schwächerer Fluss und Spucken; Schütteln behebt das', () => {
     const c = new CanState('red', 'standard', CAN_CAPACITY_ML, 0);
     const before = c.spray(1, 0.01);
-    expect(before.flow).toBeCloseTo(0.55);
+    expect(before.flow).toBeCloseTo(0.4);
     expect(before.stutter).toBe(true);
-    for (let i = 0; i < 200; i++) c.shake(25, 1 / 72);
-    expect(c.shaken).toBeGreaterThan(0.9);
+    for (let i = 0; i < 8 * 72 + 2; i++) c.shake(25, 1 / 72);       // 8 s hartes Schütteln
+    expect(c.shaken).toBeGreaterThan(0.99);
     const after = c.spray(1, 0.01);
     expect(after.flow).toBeGreaterThan(0.95);
     expect(after.stutter).toBe(false);
@@ -101,15 +101,13 @@ describe('CanState Druck und Schütteln', () => {
     c.opened = true;
     expect(CanState.fromJSON(JSON.parse(JSON.stringify(c))).opened).toBe(true);
   });
-  it('Schüttel-Qualität steigt hyperbolisch: früh viel, später wenig; ungeschüttelt spuckt stark', () => {
-    const q = CanState.quality;
-    expect(q(0)).toBe(0); expect(q(1)).toBeCloseTo(1);
-    expect(q(0.25)).toBeGreaterThan(0.5);                       // nach einem Viertel der Zeit schon über die Hälfte
-    expect(q(0.5) - q(0.25)).toBeGreaterThan(q(1) - q(0.75));   // abnehmender Gewinn je Einheit
+  it('Schütteln: 8 s für volle Qualität, darunter fehlt sie linear (Mangel = (8 − t) / 8), Spucken folgt dem Mangel', () => {
     const c = new CanState('red', 'standard', CAN_CAPACITY_ML, 0);
     expect(c.spray(1, 0.01).sputter).toBeCloseTo(1);
-    c.shaken = 0.5;
-    expect(c.spray(1, 0.01).sputter).toBeLessThan(0.1);          // gut geschüttelt: kaum noch Spucken
+    for (let i = 0; i < 4 * 72; i++) c.shake(25, 1 / 72);          // 4 s hart geschüttelt
+    expect(c.quality).toBeCloseTo(0.5, 2);
+    expect(c.spray(1, 0.01).sputter).toBeCloseTo(0.5, 2);
+    expect(CanState.quality(0.25)).toBeCloseTo(0.25);              // 2 s: Mangel 6 s
     c.shaken = 1;
     expect(c.spray(1, 0.01).sputter).toBeCloseTo(0);
   });
