@@ -11,6 +11,7 @@ import type { MenuItem } from '../ui/menuModel';
 import { loadRecord, restorePoster, savePoster } from '../poster/posterIO';
 import { cloud } from '../poster/cloud';
 import { MrWallProvider } from '../walls/mrWall';
+import { buildPlaneOutlines, describePlane } from '../walls/planeOutlineView';
 import { HintLabel } from '../ui/hintLabel';
 import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
@@ -306,6 +307,13 @@ export class M1Placement implements Spike {
    */
   private updateArWalls(app: App, dt: number): void {
     const planes = this.mr?.planes ?? [];
+    const sig = planes.map((p) => `${p.id}${p.origin.map((v) => v.toFixed(1)).join(',')}${p.polygon.length}`).join('|');
+    if (sig !== this.planeSig && this.wallSource === 'planes') {                       // Umrisse der erkannten Ebenen (Kontrolle gegen die echten Wände)
+      this.planeSig = sig;
+      this.vrPlaneView?.removeFromParent();
+      this.vrPlaneView = buildPlaneOutlines(planes);
+      app.scene.add(this.vrPlaneView);
+    }
     if (planes.some((p) => p.placeable)) {
       this.noWallS = 0;
       if (this.wallSource !== 'planes' && this.mr && !this.poster) {
@@ -419,6 +427,7 @@ export class M1Placement implements Spike {
         const hp = wallHit ? wallHit.point : [h.origin.x + h.dir.x * 0.6, h.origin.y + h.dir.y * 0.6, h.origin.z + h.dir.z * 0.6] as Vec3;
         const miss = !wallHit && this.mr ? this.mr.miss(tup(h.origin), tup(h.dir)) : '';
     if (miss) app.log.log(`Strahl verfehlt alle Ebenen. Nächste: ${miss}`);
+    if (miss && this.mr) { const hd = this.head(app).pos; for (const pl of this.mr.planes.slice(0, 12)) app.log.log(describePlane(pl, hd)); }
     this.hint.show(`${this.message}\n${this.wallSummary(wallHit)}${miss ? `\n${miss}` : ''}`, [hp[0], hp[1] + 0.14, hp[2]]);
         app.log.log(`Poster abgelehnt (${this.tool.state === 'idle' ? 'Punkt A' : 'Punkt B'}): ${this.message}`
           + (wallHit ? ` · Fläche "${wallHit.label}" (${wallHit.placeable ? 'platzierbar' : 'nicht platzierbar'}), ${(wallHit.t * 100).toFixed(0)} cm, Neigung ${tilt.toFixed(0)}° (max. 15°), Quelle ${this.wallSource}` : ` · keine Fläche getroffen, Quelle ${this.wallSource}`));
