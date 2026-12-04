@@ -18,6 +18,6 @@ export function buildPlaneOutlines(planes: readonly PlaneData[]): THREE.Group {
 export function describePlane(pl: PlaneData, head: readonly [number, number, number]): string {
   const xs = pl.polygon.map((p) => p[0]), zs = pl.polygon.map((p) => p[1]);
   const rel = pl.origin.map((v, i) => (v - head[i]).toFixed(2)).join(',');
-  const f = (v: number[]) => v.map((q) => q.toFixed(2)).join(',');
+  const f = (v: readonly number[]) => v.map((q) => q.toFixed(2)).join(',');
   return `${pl.id} "${pl.label}" Mitte rel. Kopf (${rel}) n=(${f(pl.y)}) x=(${f(pl.x)}) Polygon ${(Math.max(...xs) - Math.min(...xs)).toFixed(2)}×${(Math.max(...zs) - Math.min(...zs)).toFixed(2)} m, ${pl.polygon.length} Punkte, Zentrum (${((Math.max(...xs) + Math.min(...xs)) / 2).toFixed(2)},${((Math.max(...zs) + Math.min(...zs)) / 2).toFixed(2)})`;
 }
