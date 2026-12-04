@@ -14,6 +14,8 @@ export interface FieldDef {
   size: number;
   /** Anteil der Fläche (0..1), ab dem ausgelöst wird. */
   threshold: number;
+  /** Taste: wird durch Antippen ausgelöst, nicht durch Ausfüllen (keine Tinte). */
+  press?: boolean;
 }
 
 /**
@@ -52,6 +54,8 @@ export interface InkSegment { a: V2; b: V2 }
 
 const N = 24;                 // Zellen pro Kante
 export const DONE_HOLD_S = 0.7;
+/** Tasten leuchten nur kurz auf, damit man schnell tippen kann. */
+export const KEY_HOLD_S = 0.18;
 
 export class MarkerField {
   readonly ink: InkSegment[] = [];
@@ -152,7 +156,7 @@ export class MarkerWall {
   stroke(a: V2, b: V2, radius: number): string[] {
     const fired: string[] = [];
     for (const f of this.fields) {
-      if (f.done) continue;
+      if (f.done || f.def.press) continue;
       const { x, y, size } = f.def, h = size / 2;
       const la: V2 = [a[0] - x, a[1] - y], lb: V2 = [b[0] - x, b[1] - y];
       const c = clipSegment(la, lb, h);
@@ -166,9 +170,17 @@ export class MarkerWall {
     return fired;
   }
 
+  /** Taste an diesem Punkt antippen. Gibt die Taste zurück, wenn sie jetzt auslöst (nicht, solange sie noch „erledigt“ leuchtet). */
+  press(p: V2): MarkerField | null {
+    const f = this.fieldAt(p);
+    if (!f || !f.def.press || f.done) return null;
+    f.doneT = 0; f.rev++;
+    return f;
+  }
+
   /** Erledigte Felder bleiben kurz stehen, dann verblasst die Tinte und das Feld ist wieder frei. */
   tick(dt: number): void {
-    for (const f of this.fields) if (f.done) { f.doneT += dt; if (f.doneT > DONE_HOLD_S) f.reset(); }
+    for (const f of this.fields) if (f.done) { f.doneT += dt; if (f.doneT > (f.def.press ? KEY_HOLD_S : DONE_HOLD_S)) f.reset(); }
   }
 }
 

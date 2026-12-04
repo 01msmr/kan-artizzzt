@@ -74,6 +74,7 @@ const MAX_PINNED = 6;
 const STENCIL_STICK = 0.7;
 const WALL_ORIGIN_Y = 1.55;      // Höhe der Marker-Felder
 const MARKER_REACH = 0.10;       // Länge des Markers vor dem Controller (Spitze)
+const MARKER_KEY_DIST = 0.012;   // Taste drücken: Spitze höchstens 1,2 cm von der Wand (auch ohne Trigger), sonst Trigger
 const MARKER_DRAW_DIST = 0.03;   // gezeichnet wird nur, wenn die Spitze weniger als 3 cm von der Wand entfernt ist
 const DESKTOP_TEAR_OFF = 0.3;    // Desktop: abgezogenes Poster schwebt so weit vor der Wand
 const TEAR_CORNER_R = 0.12;      // Poster abziehen: Controller-Spitze höchstens so weit von einer Ecke
@@ -139,6 +140,8 @@ export class M4Shelf extends M1Placement {
   leaving: Leaving | null = null;
   private markerMesh: Record<Side, THREE.Group | null> = { left: null, right: null };
   private markerLast: Record<Side, V2 | null> = { left: null, right: null };
+  /** Taste, die diese Hand gerade gedrückt hält (löst erst wieder aus, wenn die Hand die Taste verlassen hat). */
+  private keyDown: Record<Side, string | null> = { left: null, right: null };
   /** Schablonen (D29): Auswahl der freien Hand (Index in STENCILS, STENCILS.length = keine), angeheftete auf dem Poster. */
   /** Düsenöffnung im Strahl-Koordinatensystem (siehe CAN_NOZZLE_OFFSET). Tests setzen sie auf 0. */
   /** Zum Abstimmen: ?noz=x,y,z in cm (Strahlsystem, x für die linke Hand gespiegelt). */
@@ -377,6 +380,15 @@ export class M4Shelf extends M1Placement {
     const drawing = h.valid && h.trigger > 0.3 && Math.abs(dist) <= MARKER_DRAW_DIST;
     const loc = view.toLocal(tip);
     const cur: V2 = [loc[0], loc[1]];
+    // Tasten: antippen genügt (Spitze an die Taste oder Trigger), nicht ausmalen
+    const overKey = wall.fieldAt(cur)?.def.press ? wall.fieldAt(cur)! : null;
+    if (overKey && (drawing || (xr && Math.abs(dist) <= MARKER_KEY_DIST))) {
+      if (this.keyDown[side] !== overKey.def.id) {
+        this.keyDown[side] = overKey.def.id;
+        const k = wall.press(cur);
+        if (k) { app.input.pulse(h, 0.35, 25); this.runField(app, k.def.id, tup(h.origin)); }
+      }
+    } else this.keyDown[side] = null;
     const onWall = !!wall.fieldAt(cur, 0.02) || wall.scales.some((sc) => sc.contains(cur, 0.02)) || !!wall.activeScale;
     // Vorzeichnung auf dem Poster (Skizzenebene unter der Farbe), wenn der Marker nicht über der Marker-Wand ist
     this.sketchStep(app, side, tip, h.trigger > 0.3 && !onWall);          // Kontakt wird gegen die Posterebene geprüft (sketchStep)
@@ -470,7 +482,7 @@ export class M4Shelf extends M1Placement {
   private updateNameDisplay(): void {
     const n = cloud.name;
     const typed = this.nameBase.length > 0 || !n;
-    const hint = this.nameHint || (n && !this.nameBase ? 'Dein Name. Neuen tippen: Tasten mit dem Marker ausfüllen' : !n && this.needNameHint ? '!Poster gespeichert. Lege einen Namen an: Tasten füllen, dann OK' : 'Name anlegen: Tasten mit dem Marker ausfüllen, dann OK');
+    const hint = this.nameHint || (n && !this.nameBase ? 'Dein Name. Neuen tippen: Tasten mit der Markerspitze antippen' : !n && this.needNameHint ? '!Poster gespeichert. Lege einen Namen an: Tasten antippen, dann OK' : 'Name anlegen: Tasten mit der Markerspitze antippen, dann OK');
     this.wallView?.setDisplay(typed ? typing(this.nameBase) : n!, hint);
   }
 

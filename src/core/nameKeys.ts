@@ -1,5 +1,5 @@
 /**
- * Namens-Tastatur an der Marker-Wand: Jede Taste ist ein kleines Marker-Feld (ausfüllen = tippen).
+ * Namens-Tastatur an der Marker-Wand: Jede Taste ist ein kleines Feld, das man mit der Markerspitze antippt.
  * Reine Logik und Layout, ohne Engine. Der Name besteht aus 4–8 Zeichen (a–z, 0–9), den Rest vergibt der Server.
  */
 import type { FieldDef } from './markerWall';
@@ -10,8 +10,6 @@ export const KEY_PITCH = 0.05;
 export const KEY_SIZE = 0.045;
 /** Mitte der obersten Tastenreihe (Wandkoordinaten). */
 export const KEY_TOP_Y = 0.3;
-/** Anteil der Füllung, ab dem eine Taste auslöst (Marker ist 1 cm breit, Taste 4,5 cm: ein Wisch löst nicht aus). */
-export const KEY_THRESHOLD = 0.45;
 /** Normale deutsche Tastatur (QWERTZ): Zahlenreihe, drei Buchstabenreihen; ⌫ und OK (Enter) rechts unten. */
 export const KEY_ROWS: string[][] = [
   '1234567890'.split(''),
@@ -33,7 +31,7 @@ export function nameKeyFields(): FieldDef[] {
   return KEY_ROWS.flatMap((row, r) => row.map((k, c) => ({
     id: KEY_PREFIX + k, label: KEY_LABELS[k] ?? k,
     x: (c + ROW_SHIFT[r] - 4.5 + 0.125) * KEY_PITCH, y: KEY_TOP_Y - r * KEY_PITCH,
-    size: KEY_SIZE, threshold: k === 'ok' ? 0.7 : KEY_THRESHOLD,
+    size: KEY_SIZE, threshold: 1, press: true,
   })));
 }
 
