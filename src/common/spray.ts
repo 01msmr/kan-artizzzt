@@ -58,7 +58,7 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
 export function sprayBrush(cap: { soft: number; grain: number }, distM: number, spit: number, tech: string = SPRAY_LATEST): { soft: number; grain: number } {
   if (tech === 'v1') return { soft: cap.soft, grain: cap.grain };
   const near = Math.exp(-distM / 0.06);
-  const soft = cap.soft * (0.5 + 0.9 * smooth(0.03, 0.30, distM));
+  const soft = cap.soft * (0.25 + 1.15 * smooth(0.03, 0.30, distM));
   const base = 0.45 + 0.6 * Math.exp(-distM / 0.18);
   return { soft, grain: SPRAY_V2_GRAIN_OFFSET + 0.6 * base * (1 + 5 * spit * near) };
 }

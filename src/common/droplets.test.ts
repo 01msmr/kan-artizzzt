@@ -203,7 +203,7 @@ describe('Tröpfchen mit Schablone', () => {
     let a2 = 0, e2 = 0;                                                                        // gegen die erwartete Fläche, über viele Stellen gemittelt (ortsfestes Rauschen)
     for (let i = 0; i < 80; i++) { const r = run(base({ flow: 0.5, grain: 10.6, ax: 500 + 31 * i, bx: 500 + 31 * i, ay: 500 + 17 * i, by: 500 + 17 * i, seed: i })); a2 += r.st.area; e2 += r.st.expectedArea; }
     expect(a2 / e2).toBeGreaterThan(0.9); expect(a2 / e2).toBeLessThan(1.1);
-    const coarse = (grain: number) => { let n = 0; for (let seed = 0; seed < 20; seed++) { const { b } = run(base({ flow: 0.1, grain, seed })); for (let k = 0; k < b.count; k++) if (b.data[k * 3 + 2] > 0.8) n++; } return n; };   // niedriger Fluss: keine vergrößerten Feinteilchen
-    expect(coarse(10 + 2.4)).toBeGreaterThan(coarse(10 + 0.3) * 3);                          // v2: viel Sprenkel ↔ wenig Sprenkel
+    const coarse = (grain: number) => { let n = 0; for (let seed = 0; seed < 80; seed++) { const { b } = run(base({ flow: 0.1, grain, seed })); for (let k = 0; k < b.count; k++) if (b.data[k * 3 + 2] > 0.8) n++; } return n; };   // niedriger Fluss: keine vergrößerten Feinteilchen
+    const lo = coarse(10 + 0.3), hi = coarse(10 + 2.4); expect(hi).toBeGreaterThan(lo * 3);
   });
 });

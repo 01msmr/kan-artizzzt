@@ -158,7 +158,7 @@ export function generateDroplets(s: ConeSegmentIn, cfg: DropletConfig, out: Drop
   const speckle = v2 ? (s.grain as number) - SPRAY_V2_GRAIN_OFFSET : 0.6;
   const coarseShare = v2 ? Math.min(0.45, cfg.coarseShare * Math.max(0.05, speckle / 0.6)) : cfg.coarseShare;       // Sprenkel: stärker bei kleinem Abstand und ungeschüttelt (spray.ts)
   const distM = hMid / s.pxPerM;
-  const medScale = v2 ? 1.2 - 0.5 * Math.min(1, Math.max(0, (distM - 0.04) / 0.31)) : 1;                          // nah etwas gröbere, weiter weg feinere Partikel (kaum einzeln sichtbar)
+  const medScale = v2 ? 0.8 - 0.25 * Math.min(1, Math.max(0, (distM - 0.04) / 0.31)) : 1;                          // nah etwas gröbere, weiter weg feinere Partikel (kaum einzeln sichtbar)
   const comp = v2 ? 1 / (E_NOISE * E_LOBE) : 1;                                                                  // Ausgleich für die Ausdünnung unten
   const fineArea = total * comp * (1 - coarseShare), coarseArea = total * comp * coarseShare;
   const medPx = cfg.medianMm * medScale * mmPx;
