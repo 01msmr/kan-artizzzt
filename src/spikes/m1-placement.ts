@@ -13,7 +13,7 @@ import { cloud } from '../poster/cloud';
 import { MrWallProvider } from '../walls/mrWall';
 import { buildPlaneOutlines, describePlane } from '../walls/planeOutlineView';
 import { HintLabel } from '../ui/hintLabel';
-import { StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
+import { nearestPlaneDistance, StaticWallProvider, virtualRoom, type WallProvider } from '../walls/planes';
 import { buildRoomView } from '../walls/virtualRoomView';
 import { BoundsTracker } from '../walls/boundsTracker';
 import { airWall, AIR_DIST_DEFAULT, AIR_DIST_MAX, AIR_DIST_MIN, boundsKey, MIN_ROOM_AREA, pickWall, polygonArea, refineOffset, wallFromTouches, wallsFromBounds } from '../walls/boundsWalls';
@@ -40,6 +40,7 @@ export class M1Placement implements Spike {
   help = [
     'Trigger: Punkt A (links oben), dann Punkt B (rechts unten) · Grip: abbrechen bzw. Poster entfernen',
     'B: Seitenverhältnis (frei / A quer / A hoch / 16:9 / 1:1) · Grip an einer Ecke: Größe ziehen (nur solange nicht bemalt)',
+    'MR: Wand sitzt zu tief? Controller-Spitze an die echte Wand + Stick-Klick gleicht die erkannte Ebene ab',
     'Nach dem Aufhängen: Trigger sprüht · A: Rückgängig · Stick-Klick: Wiederholen',
     'Stick nach oben: Poster in die Galerie speichern (geschieht auch beim Entfernen). Galerie, Download, Fortsetzen: Seite #gallery',
     'Fenster/Bilder werden nicht beklebt. Desktop: Maus + Tasten A/B/G',
@@ -333,6 +334,21 @@ export class M1Placement implements Spike {
    * Stick-Klick beim Platzieren: Die Controller-Spitze berührt die echte Wand. Begrenzung: nächste Wand dorthin verschieben (wird je Begrenzung
    * gespeichert). Sonst: Wand durch die Berührung legen (eine Berührung = quer zur Blickrichtung, zwei = Richtung durch beide Punkte).
    */
+  /**
+   * Erkannte Wand zu tief/zu hoch? Controller-Spitze an die echte Wand halten + Stick-Klick: Die Ebene wird dorthin verschoben
+   * (gilt als Standard für alle Wände und wird gemerkt). Nur solange noch kein Poster hängt.
+   */
+  private calibratePlane(app: App, tip: Vec3): void {
+    const mr = this.mr;
+    if (!mr) return;
+    const pick = nearestPlaneDistance(mr.planes, tip, this.head(app).pos);
+    if (!pick) { this.hint.show('Keine erkannte Wand in 30 cm Nähe\nController direkt an die Wand halten', [tip[0], tip[1] + 0.12, tip[2]]); app.log.log('Abgleich: keine erkannte Wand in der Nähe der Controller-Spitze.'); app.sfx.once('reject', tip); return; }
+    const off = mr.calibrate(pick.plane.id, pick.d);
+    this.planeSig = '';
+    app.log.log(`Wand abgeglichen: ${(pick.d * 100).toFixed(1)} cm verschoben (insgesamt ${(off * 100).toFixed(1)} cm zur erkannten Ebene).`);
+    this.hint.show(`Wand abgeglichen: ${(pick.d * 100).toFixed(1)} cm\n(gesamt ${(off * 100).toFixed(1)} cm)`, [tip[0], tip[1] + 0.12, tip[2]]);
+  }
+
   protected touchRealWall(app: App, tip: Vec3): void {
     if ((!this.inVr && !this.inAr) || this.poster) return;
     if (this.wallSource === 'air') {
@@ -348,7 +364,7 @@ export class M1Placement implements Spike {
       app.input.pulse(app.input.right, 0.5, 40); app.sfx.once('pin', tip);
       return;
     }
-    if (this.wallSource === 'planes' && (!this.inAr || this.mr?.planes.some((p) => p.placeable))) { app.log.log('Wände sind erkannt: kein Abgleich nötig.'); return; }
+    if (this.wallSource === 'planes' && this.mr?.planes.some((p) => p.placeable)) { this.calibratePlane(app, tip); return; }
     if (this.wallSource === 'bounds' && this.inVr) {
       const pick = pickWall(this.boundsWalls, tip);
       if (!pick) { app.log.log('Keine Begrenzungswand in der Nähe (näher an die Wand gehen).'); return; }
@@ -376,7 +392,7 @@ export class M1Placement implements Spike {
     if (this.pendingRestore) { const id = this.pendingRestore; this.pendingRestore = null; void this.restore(app, id); }
     if (this.mr && frame) {
       const ref = app.renderer.xr.getReferenceSpace();
-      if (ref) this.mr.update(frame, ref);
+      if (ref) { this.mr.head = this.head(app).pos; this.mr.update(frame, ref); }
     }
     if (frame && this.inVr) { const ref = app.renderer.xr.getReferenceSpace(); if (ref) this.bounds.update(frame, ref); }
     this.updateVrWalls(app, dt);

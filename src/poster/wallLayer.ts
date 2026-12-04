@@ -7,8 +7,17 @@ import type { Vec3 } from '../core/vec';
 
 /** Rand um das Poster, der Farbnebel aufnimmt (Meter je Seite). */
 export const WALL_MARGIN_M = 0.4;
-/** Auflösung der Wandschicht: gröber als das Poster (Speicher), reicht für Nebel am Rand. */
+/** Größte Kantenlänge der Wandschicht in Pixeln (Speicher). */
+export const WALL_MAX_TEX = 2560;
+/** Auflösung, wenn nichts anderes bekannt ist (Tests). */
 export const WALL_PX_PER_M = 400;
+
+/**
+ * Auflösung der Wandschicht = Auflösung des Posters, soweit der Speicher reicht. Eine gröbere Wandschicht zeigt dieselben Tröpfchen
+ * mehrfach so groß und wirkt im Headset deutlich dichter als das Poster.
+ */
+export const wallPxPerM = (rect: PosterRect, posterPxPerM: number): number =>
+  Math.min(posterPxPerM, WALL_MAX_TEX / (Math.max(rect.width, rect.height) + 2 * WALL_MARGIN_M));
 const WALL_OFFSET = 0.0012;      // vor der Wand, hinter dem Poster (Poster liegt bei 0,003)
 
 /** Das Poster samt Rand als Rechteck (gleiche Mitte und Ausrichtung). */
@@ -38,9 +47,9 @@ export interface WallExtend {
 }
 
 /** Schablone aus Poster-Pixeln in Pixel der Wandschicht umrechnen (Mitte, Höhe der Ebene, Maßstab). */
-export const maskToWall = (m: StencilMask, posterPxPerM: number, margin = WALL_MARGIN_M): StencilMask => ({
-  ...m, cx: (m.cx / posterPxPerM + margin) * WALL_PX_PER_M, cy: (m.cy / posterPxPerM + margin) * WALL_PX_PER_M,
-  zs: (m.zs / posterPxPerM) * WALL_PX_PER_M, pxPerM: WALL_PX_PER_M,
+export const maskToWall = (m: StencilMask, posterPxPerM: number, wallPpm = WALL_PX_PER_M, margin = WALL_MARGIN_M): StencilMask => ({
+  ...m, cx: (m.cx / posterPxPerM + margin) * wallPpm, cy: (m.cy / posterPxPerM + margin) * wallPpm,
+  zs: (m.zs / posterPxPerM) * wallPpm, pxPerM: wallPpm,
 });
 
 /**
@@ -52,12 +61,13 @@ export class WallLayer {
   readonly ext: PosterRect;
   readonly painter: SegmentPainter;
   readonly group = new THREE.Group();
-  readonly pxPerM = WALL_PX_PER_M;
+  readonly pxPerM: number;
   private strokes = new Map<string, { stroke: Stroke; soft: number; grain: number }>();
   private brush = { soft: -1, grain: -1 };
   private geo = new THREE.BufferGeometry();
 
-  constructor(renderer: THREE.WebGLRenderer, rect: PosterRect) {
+  constructor(renderer: THREE.WebGLRenderer, rect: PosterRect, pxPerM = WALL_PX_PER_M) {
+    this.pxPerM = pxPerM;
     this.ext = extendedRect(rect);
     const W = this.ext.width, H = this.ext.height;
     this.painter = new SegmentPainter(renderer, Math.max(16, Math.round(W * this.pxPerM)), Math.max(16, Math.round(H * this.pxPerM)), 8192);

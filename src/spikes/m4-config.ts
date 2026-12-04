@@ -48,7 +48,7 @@ export const CAN_NOZZLE_OFFSET: [number, number, number] = [0, 0, 0];
 export const CAN_AXIS_TILT_DEG = 65;   // 30° + 40° um die Sprührichtung (violette Achse), davon 5° zurückgedreht, in der grün-blauen Ebene von Grün nach Blau
 export const SHELF_BOTTOM_Y = 0.85;   // Unterkante des Regals über dem Boden, oberste der drei Dosenreihen liegt dann auf ca. 1,75 m
 export const SHELF_REACH_M = 0.75;       // Luftwand: Regal und Marker-Wand höchstens so weit vom Nutzer (Armreichweite)
-export const SWIPE_MIN_WALL_DIST = 0.2;   // Wisch-Geste (Rückgängig/Wiederholen) zählt nur in der Luft, nicht beim Führen einer Schablone an der Wand
+export const SWIPE_MIN_WALL_DIST = 0.12;   // Wisch-Geste (Rückgängig/Wiederholen) zählt nur in der Luft, nicht beim Führen einer Schablone an der Wand
 export const PLUME_FREE_LENGTH_M = 0.6;   // Sprühnebel ohne Wand im Strahl: so lang wird er gezeichnet
 export const SHELF_GAP = 0.25;        // Abstand zwischen Poster und Regal
 /** Vorzeichnung: Skizzenblau (wie der „Non-Photo-Blue"-Stift), Kreide-Charakter (matt, leicht körnig). */

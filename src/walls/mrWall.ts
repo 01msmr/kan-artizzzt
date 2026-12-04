@@ -1,5 +1,6 @@
 import type { Vec3 } from '../core/vec';
-import { nearestMiss, raycastPlanes, type PlaneData, type WallProvider } from './planes';
+import { add, scale } from '../core/vec';
+import { nearestMiss, normalToward, raycastPlanes, type PlaneData, type WallProvider } from './planes';
 
 /**
  * Labels der Quest-Raumerkennung, auf denen man KEIN Poster aufhängen darf (Möbel, Öffnungen, Boden/Decke). Alles andere an einer senkrechten
@@ -19,8 +20,41 @@ export const EDGE_MARGIN_M = 0.3;
  * Wand-Quelle für Mixed Reality: übernimmt die von WebXR erkannten Ebenen (`frame.detectedPlanes`).
  * Ebenen ohne Label gelten als Wand, wenn sie senkrecht sind. Einmal pro Frame `update()` aufrufen.
  */
+/** Gespeicherter Versatz (m) der erkannten Wände zur echten Wand: positiv = Ebene liegt zu tief (hinter der echten Wand). */
+export const BIAS_KEY = 'kan.mrWallBias';
+export const MAX_BIAS_M = 0.25;
+
 export class MrWallProvider implements WallProvider {
   planes: PlaneData[] = [];
+  /** Kopfposition (Welt) für die Richtung der Korrektur; vor `update` setzen. */
+  head: Vec3 = [0, 1.6, 0];
+  /** Versatz für alle Wände, plus Feinabgleich je Ebene (nach dem Berühren mit dem Controller). */
+  bias = 0;
+  private offsets = new Map<string, number>();
+  constructor() { try { const v = parseFloat(localStorage.getItem(BIAS_KEY) ?? ''); if (Number.isFinite(v)) this.bias = Math.max(-MAX_BIAS_M, Math.min(MAX_BIAS_M, v)); } catch { /* ohne Speicher */ }}
+
+  offsetFor(id: string): number { return this.offsets.get(id) ?? this.bias; }
+
+  /** Abgleich: Die Controller-Spitze liegt `d` Meter vor der Ebene `id`, die echte Wand ist dort. Ebene (und Standard für alle) entsprechend verschieben. */
+  calibrate(id: string, d: number): number {
+    const off = Math.max(-MAX_BIAS_M, Math.min(MAX_BIAS_M, this.offsetFor(id) + d));
+    this.offsets.set(id, off);
+    this.bias = off;
+    this.apply();
+    try { localStorage.setItem(BIAS_KEY, String(off)); } catch { /* ohne Speicher */ }
+    return off;
+  }
+
+  /** Versatz nur zurücksetzen. */
+  resetCalibration(): void { this.offsets.clear(); this.bias = 0; try { localStorage.removeItem(BIAS_KEY); } catch { /* ohne Speicher */ } }
+
+  private raw = new Map<string, Vec3>();
+  private apply(): void {
+    for (const p of this.planes) {
+      const o = this.raw.get(p.id); if (!o) continue;
+      p.origin = p.placeable ? add(o, scale(normalToward({ ...p, origin: o }, this.head), this.offsetFor(p.id))) : o;
+    }
+  }
   private ids = new WeakMap<object, string>();
   private counter = 0;
 
@@ -46,6 +80,8 @@ export class MrWallProvider implements WallProvider {
       }
     }
     this.planes = out;
+    this.raw = new Map(out.map((p) => [p.id, p.origin]));
+    this.apply();
   }
 
   /** Strahl auf die Ebenen; trifft er keine Fläche, wird eine kleine Toleranz am Rand zugelassen (Raumerkennung ist ungenau). */

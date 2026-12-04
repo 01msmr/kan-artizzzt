@@ -13,3 +13,17 @@ describe('isPlaceable', () => {
     expect(isPlaceable('wall', -1)).toBe(false);
   });
 });
+
+describe('MrWallProvider Abgleich', () => {
+  it('verschiebt platzierbare Ebenen zum Nutzer und merkt den Versatz', async () => {
+    const { MrWallProvider } = await import('./mrWall');
+    const mr = new MrWallProvider();
+    mr.head = [0, 1.6, 0];
+    mr.planes = [{ id: 'a', label: 'wall', placeable: true, origin: [0, 1, -2], x: [1, 0, 0], y: [0, 0, 1], z: [0, -1, 0], polygon: [[-1, -1], [1, -1], [1, 1], [-1, 1]] }];
+    (mr as any).raw = new Map([['a', [0, 1, -2]]]);
+    const off = mr.calibrate('a', 0.06);
+    expect(off).toBeCloseTo(0.06);
+    expect(mr.planes[0].origin[2]).toBeCloseTo(-1.94);
+    expect(mr.calibrate('a', 0.9)).toBeCloseTo(0.25);                    // begrenzt
+  });
+});
